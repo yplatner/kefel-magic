@@ -3,6 +3,8 @@ import type { FlapRiddle, WorldConfig } from '../data/gameData';
 import type { MonsterAccessory, MonsterPalette } from '../utils/storage';
 import { NineFingerTrick, WorldBackdropDecor } from './StoryArt';
 import { FlapModal } from './FlapModal';
+import { TEACH_LULU_BY_WORLD, TeachLuluModal } from './TeachLuluModal';
+import { EndlessJourney } from './EndlessJourney';
 import { playFlapOpen, playStickerUnlock, playTap, playVoice } from '../utils/sound';
 
 const WORLD_EASTER_EGGS: Record<string, { emoji: string; label: string; foundMsg: string }> = {
@@ -20,9 +22,13 @@ interface WorldSpreadViewProps {
   world: WorldConfig;
   solvedFlaps: string[];
   foundEasterEggs: string[];
+  teachLuluSolved: string[];
   monsterColor: MonsterPalette;
   monsterAccessory: MonsterAccessory;
-  onSolveFlap: (riddle: FlapRiddle, world: WorldConfig) => void;
+  onSolveFlap: (riddle: FlapRiddle, world: WorldConfig, firstTry: boolean) => void;
+  onTwinBonus: () => void;
+  onSolveTeachLulu: (worldId: string) => void;
+  onEndlessSolve: (q: { op: 'mul' | 'div'; a: number; b: number; answer: number; firstTry: boolean; isTeachLulu?: boolean }) => void;
   onFindEasterEgg: (worldId: string, message: string) => void;
   onBack: () => void;
 }
@@ -31,14 +37,20 @@ export const WorldSpreadView: React.FC<WorldSpreadViewProps> = ({
   world,
   solvedFlaps,
   foundEasterEggs,
+  teachLuluSolved,
   monsterColor,
   monsterAccessory,
   onSolveFlap,
+  onTwinBonus,
+  onSolveTeachLulu,
+  onEndlessSolve,
   onFindEasterEgg,
   onBack,
 }) => {
   const [filterOp, setFilterOp] = useState<'all' | 'mul' | 'div'>('all');
   const [activeRiddle, setActiveRiddle] = useState<FlapRiddle | null>(null);
+  const [teachOpen, setTeachOpen] = useState(false);
+  const [endlessInWorld, setEndlessInWorld] = useState(false);
   const [tipOpen, setTipOpen] = useState(false);
   const [selectedTableRow, setSelectedTableRow] = useState<number>(3);
   const [activeTable, setActiveTable] = useState<number>(world.tableNum === 0 ? 3 : world.tableNum);
@@ -48,6 +60,28 @@ export const WorldSpreadView: React.FC<WorldSpreadViewProps> = ({
   const solvedInWorld = world.flaps.filter((f) => solvedFlaps.includes(f.id)).length;
   const egg = WORLD_EASTER_EGGS[world.id];
   const eggFound = foundEasterEggs.includes(world.id);
+  const teachChallenge = TEACH_LULU_BY_WORLD[world.id];
+  const isTeachDone = teachLuluSolved.includes(world.id);
+
+  const worldTables =
+    world.tableNum === 0
+      ? [2, 3]
+      : world.secondaryTable
+        ? [world.tableNum, world.secondaryTable]
+        : [world.tableNum];
+
+  if (endlessInWorld) {
+    return (
+      <EndlessJourney
+        initialTables={worldTables}
+        titleOverride={`${world.worldEmoji} שְׁלָבִים אֵינְסוֹפִיִּים בְּ${world.title}`}
+        monsterColor={monsterColor}
+        monsterAccessory={monsterAccessory}
+        onSolveQuestion={onEndlessSolve}
+        onBack={() => setEndlessInWorld(false)}
+      />
+    );
+  }
 
   return (
     <div>
@@ -143,7 +177,7 @@ export const WorldSpreadView: React.FC<WorldSpreadViewProps> = ({
           </div>
         </div>
 
-        {/* Main Spread Layout: Flaps on main side + Times Table Strip on side (just like the book!) */}
+        {/* Main Spread Layout */}
         <div className="spread-layout">
           <div>
             <div className="flaps-grid">
@@ -166,7 +200,6 @@ export const WorldSpreadView: React.FC<WorldSpreadViewProps> = ({
                         }
                       }}
                     >
-                      {/* Underside revealed after solving */}
                       <div className="flap-underside">
                         <div style={{ fontSize: '2.1rem', lineHeight: 1 }}>
                           {flap.groupEmoji} {flap.emoji}
@@ -184,7 +217,6 @@ export const WorldSpreadView: React.FC<WorldSpreadViewProps> = ({
                         </span>
                       </div>
 
-                      {/* Cardboard Lift-The-Flap Cover */}
                       <div className="flap-cover">
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <span className={`flap-tag ${flap.op}`}>
@@ -235,9 +267,77 @@ export const WorldSpreadView: React.FC<WorldSpreadViewProps> = ({
                   </div>
                 );
               })}
+
+              {/* WOVEN "TEACH LULU!" CARD RIGHT AMONG THE FLAPS! */}
+              {teachChallenge && (
+                <button
+                  onClick={() => {
+                    playFlapOpen();
+                    setTeachOpen(true);
+                  }}
+                  style={{
+                    minHeight: 190,
+                    borderRadius: 24,
+                    padding: 16,
+                    background: isTeachDone
+                      ? 'linear-gradient(135deg, #E8FBF1 0%, #FFF7D6 100%)'
+                      : 'linear-gradient(135deg, #FFF3CC 0%, #FFE082 100%)',
+                    color: '#3E2500',
+                    border: `3px solid ${isTeachDone ? '#2BB673' : '#FFAE19'}`,
+                    boxShadow: '0 8px 0 rgba(0,0,0,0.16)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    textAlign: 'right',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                    <span
+                      style={{
+                        background: '#FFFFFF',
+                        padding: '4px 10px',
+                        borderRadius: 999,
+                        fontWeight: 900,
+                        fontSize: '0.8rem',
+                        color: '#995400',
+                      }}
+                    >
+                      🐣 אַתְּ הַמּוֹרָה!
+                    </span>
+                    <span style={{ fontSize: '1.8rem' }}>{isTeachDone ? '🏆' : '👾❓'}</span>
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 900, fontSize: '1.12rem', marginBottom: 4 }}>
+                      {isTeachDone ? 'תִּקַּנְתְּ אֶת לוּלוּ! ⭐' : 'לוּלוּ מְבֻלְבֶּלֶת — עִזְרִי לָהּ!'}
+                    </div>
+                    <div style={{ fontSize: '0.88rem', fontWeight: 700, opacity: 0.9 }}>
+                      {isTeachDone
+                        ? 'כָּל הַכָּבוֹד! לַחֲצִי כְּדֵי לְשַׂחֵק שׁוּב.'
+                        : 'לוּלוּ עָשְׂתָה טָעוּת מַצְחִיקָה — בּוֹאִי לְתַקֵּן אוֹתָהּ וְלִזְכּוֹת בְּ-+2 ⭐!'}
+                    </div>
+                  </div>
+                  <div style={{ fontWeight: 900, fontSize: '0.9rem', color: '#B35900' }}>
+                    {isTeachDone ? 'שַׂחֲקִי שׁוּב ➜' : 'תַּקְּנִי אֶת לוּלוּ! 👆'}
+                  </div>
+                </button>
+              )}
             </div>
 
-            {/* Secret Tip Flap (like the book's hidden tip flaps!) */}
+            {/* INFINITE ESCALATING LEVELS RIGHT INSIDE THIS WORLD! */}
+            <div style={{ marginTop: 14, display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              <button
+                className="btn-tactile btn-coral"
+                style={{ flex: 1, minWidth: 240 }}
+                onClick={() => {
+                  playTap();
+                  setEndlessInWorld(true);
+                }}
+              >
+                ⚡ מַמְשִׁיכִים לִשְׁלָבִים אֵינְסוֹפִיִּים בָּעוֹלָם הַזֶּה! (עוֹלֶה בָּרָמָה 🚀)
+              </button>
+            </div>
+
+            {/* Secret Tip Flap */}
             <div
               className="secret-tip-flap"
               onClick={() => {
@@ -262,11 +362,10 @@ export const WorldSpreadView: React.FC<WorldSpreadViewProps> = ({
               )}
             </div>
 
-            {/* Special interactive 9x finger trick inside world 9-10 */}
             {world.id === 'world-910' && <NineFingerTrick />}
           </div>
 
-          {/* Interactive Book Reference Strip (Photos 4 & 5!) */}
+          {/* Interactive Book Reference Strip */}
           <aside className="table-strip-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 900 }}>
@@ -339,7 +438,6 @@ export const WorldSpreadView: React.FC<WorldSpreadViewProps> = ({
               })}
             </div>
 
-            {/* Live mini visual array for selected row */}
             <div
               style={{
                 marginTop: 10,
@@ -385,11 +483,23 @@ export const WorldSpreadView: React.FC<WorldSpreadViewProps> = ({
         <FlapModal
           riddle={activeRiddle}
           themeClass={world.themeClass}
+          worldDifficultyTier={world.tableNum >= 4 ? 2 : 1}
           alreadySolved={solvedFlaps.includes(activeRiddle.id)}
           monsterColor={monsterColor}
           monsterAccessory={monsterAccessory}
-          onSolved={(r) => onSolveFlap(r, world)}
+          onSolved={(r, firstTry) => onSolveFlap(r, world, firstTry)}
+          onTwinBonus={onTwinBonus}
           onClose={() => setActiveRiddle(null)}
+        />
+      )}
+
+      {teachOpen && teachChallenge && (
+        <TeachLuluModal
+          challenge={teachChallenge}
+          monsterColor={monsterColor}
+          monsterAccessory={monsterAccessory}
+          onComplete={() => onSolveTeachLulu(world.id)}
+          onClose={() => setTeachOpen(false)}
         />
       )}
     </div>

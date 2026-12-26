@@ -7,7 +7,7 @@ import { playStickerUnlock, playTap, playVoice, setSoundEnabled, setVoiceEnabled
 import { ConfettiBurst, LuluMonster } from './components/StoryArt';
 import { WorldSpreadView } from './components/WorldSpreadView';
 import { GroupingLab } from './components/GroupingLab';
-import { BalloonArcade } from './components/BalloonArcade';
+import { EndlessJourney } from './components/EndlessJourney';
 import { StickerAlbumAndGrid } from './components/StickerAlbumAndGrid';
 import {
   MagicBubblesOverlay,
@@ -48,7 +48,6 @@ export default function App() {
     setTimeout(() => setUnlockedToast(null), 4200);
   };
 
-  // Every 4 stars unlocks a fresh surprise box!
   const availableSurprises = Math.max(0, Math.floor(progress.stars / 4) - progress.surprisesOpened);
 
   const grantStickersAndSave = (draft: PlayerProgress, extraStickerIds: string[] = []): PlayerProgress => {
@@ -90,7 +89,7 @@ export default function App() {
     return { ...draft, stickers: Array.from(newStickers) };
   };
 
-  const handleSolveFlap = (riddle: FlapRiddle, world: WorldConfig) => {
+  const handleSolveFlap = (riddle: FlapRiddle, world: WorldConfig, firstTry: boolean) => {
     setConfettiTick((t) => t + 1);
     setProgress((prev) => {
       const already = prev.solvedFlaps.includes(riddle.id);
@@ -107,9 +106,34 @@ export default function App() {
         stars: prev.stars + (already ? 1 : 2),
         mulSolvedCount: prev.mulSolvedCount + (riddle.op === 'mul' ? 1 : 0),
         divSolvedCount: prev.divSolvedCount + (riddle.op === 'div' ? 1 : 0),
+        firstTryCount: prev.firstTryCount + (firstTry ? 1 : 0),
+        assistedCount: prev.assistedCount + (firstTry ? 0 : 1),
       };
       const solvedInWorld = world.flaps.filter((f) => solvedFlaps.includes(f.id)).length;
       return grantStickersAndSave(next, solvedInWorld >= 2 ? [world.stickerId] : []);
+    });
+  };
+
+  const handleTwinBonus = () => {
+    setConfettiTick((t) => t + 1);
+    setProgress((prev) =>
+      grantStickersAndSave({
+        ...prev,
+        stars: prev.stars + 1,
+        twinChecksPassed: prev.twinChecksPassed + 1,
+      })
+    );
+  };
+
+  const handleSolveTeachLulu = (worldId: string) => {
+    setConfettiTick((t) => t + 1);
+    setProgress((prev) => {
+      const already = prev.teachLuluSolved.includes(worldId);
+      return grantStickersAndSave({
+        ...prev,
+        stars: prev.stars + (already ? 1 : 2),
+        teachLuluSolved: already ? prev.teachLuluSolved : [...prev.teachLuluSolved, worldId],
+      });
     });
   };
 
@@ -147,16 +171,30 @@ export default function App() {
     });
   };
 
-  const handleArcadePop = (q: { op: 'mul' | 'div'; a: number; b: number; answer: number }) => {
+  const handleEndlessSolve = (q: {
+    op: 'mul' | 'div';
+    a: number;
+    b: number;
+    answer: number;
+    firstTry: boolean;
+    isTeachLulu?: boolean;
+  }) => {
     setConfettiTick((t) => t + 1);
     setProgress((prev) => {
       const factKey = q.op === 'mul' ? `${q.a}x${q.b}` : `${q.answer}x${q.b}`;
+      const teachTag = q.isTeachLulu ? `endless-${prev.arcadePoppedCount}` : null;
       const next: PlayerProgress = {
         ...prev,
-        stars: prev.stars + 1,
+        stars: prev.stars + (q.isTeachLulu ? 2 : 1),
         arcadePoppedCount: prev.arcadePoppedCount + 1,
         mulSolvedCount: prev.mulSolvedCount + (q.op === 'mul' ? 1 : 0),
         divSolvedCount: prev.divSolvedCount + (q.op === 'div' ? 1 : 0),
+        firstTryCount: prev.firstTryCount + (q.firstTry ? 1 : 0),
+        assistedCount: prev.assistedCount + (q.firstTry ? 0 : 1),
+        teachLuluSolved:
+          teachTag && !prev.teachLuluSolved.includes(teachTag)
+            ? [...prev.teachLuluSolved, teachTag]
+            : prev.teachLuluSolved,
         masteredFacts: prev.masteredFacts.includes(factKey) ? prev.masteredFacts : [...prev.masteredFacts, factKey],
       };
       return grantStickersAndSave(next);
@@ -212,7 +250,6 @@ export default function App() {
         </button>
 
         <div className="stats-row">
-          {/* Interactive Surprise Gift Box Button! */}
           <button
             className="stat-chip anim-wiggle"
             style={{
@@ -307,7 +344,6 @@ export default function App() {
       <main className="main-stage">
         {activeTab === 'worlds' && !selectedWorld && (
           <>
-            {/* Book-Cover Inspired Hero */}
             <section className="book-hero">
               <div className="book-spine-ribbon">
                 כֵּיצַד
@@ -319,17 +355,17 @@ export default function App() {
                 <div>
                   <h1 className="hero-title">סֵפֶר הַקְּסָמִים שֶׁל לוּחַ הַכֶּפֶל וְהַחִלּוּק</h1>
                   <p className="hero-subtitle">
-                    מְרִימִים לְשׁוֹנִיּוֹת נִפְתָּחוֹת, טָסִים בֶּחָלָל, מְשַׂחֲקִים בַּקִּרְקָס, מְחַלְּקִים בְּשָׁוֶה וּמְגַלִּים הַפְתָּעוֹת קְסוּמוֹת!
+                    מְרִימִים לְשׁוֹנִיּוֹת נִפְתָּחוֹת, טָסִים בֶּחָלָל, מְתַקְּנִים אֶת לוּלוּ וְעוֹלִים רָמוֹת בְּמַסָּע אֵינְסוֹפִי!
                   </p>
                   <div className="hero-actions">
                     <button
                       className="btn-tactile btn-sun"
                       onClick={() => {
                         playTap();
-                        setSelectedWorldId('world-2');
+                        setActiveTab('arcade');
                       }}
                     >
-                      🦋 הַתְחִילִי בַּשָּׁמַיִם (×2)
+                      🚀 מַסָּע שְׁלָבִים אֵינְסוֹפִי!
                     </button>
                     <button
                       className="btn-tactile btn-sky"
@@ -338,7 +374,7 @@ export default function App() {
                         setSelectedWorldId('world-5');
                       }}
                     >
-                      🚀 טִיסָה לֶחָלָל! (×5)
+                      🛰️ שְׁלַב הֶחָלָל (×5)
                     </button>
                     <button
                       className="btn-tactile btn-paper"
@@ -443,9 +479,13 @@ export default function App() {
             world={selectedWorld}
             solvedFlaps={progress.solvedFlaps}
             foundEasterEggs={progress.foundEasterEggs}
+            teachLuluSolved={progress.teachLuluSolved}
             monsterColor={progress.monsterColor}
             monsterAccessory={progress.monsterAccessory}
             onSolveFlap={handleSolveFlap}
+            onTwinBonus={handleTwinBonus}
+            onSolveTeachLulu={handleSolveTeachLulu}
+            onEndlessSolve={handleEndlessSolve}
             onFindEasterEgg={handleFindEasterEgg}
             onBack={() => setSelectedWorldId(null)}
           />
@@ -462,7 +502,13 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'arcade' && <BalloonArcade onPopCorrect={handleArcadePop} />}
+        {activeTab === 'arcade' && (
+          <EndlessJourney
+            monsterColor={progress.monsterColor}
+            monsterAccessory={progress.monsterAccessory}
+            onSolveQuestion={handleEndlessSolve}
+          />
+        )}
 
         {activeTab === 'album' && (
           <StickerAlbumAndGrid
@@ -493,6 +539,16 @@ export default function App() {
             <span>עוֹלָמוֹת</span>
           </button>
           <button
+            className={`nav-tab ${activeTab === 'arcade' ? 'active' : ''}`}
+            onClick={() => {
+              playTap();
+              setActiveTab('arcade');
+            }}
+          >
+            <span className="nav-emoji">🚀</span>
+            <span>אֵינְסוֹפִי</span>
+          </button>
+          <button
             className={`nav-tab ${activeTab === 'lab' ? 'active' : ''}`}
             onClick={() => {
               playTap();
@@ -501,16 +557,6 @@ export default function App() {
           >
             <span className="nav-emoji">🧪</span>
             <span>מַעְבָּדָה</span>
-          </button>
-          <button
-            className={`nav-tab ${activeTab === 'arcade' ? 'active' : ''}`}
-            onClick={() => {
-              playTap();
-              setActiveTab('arcade');
-            }}
-          >
-            <span className="nav-emoji">🎈</span>
-            <span>בָּלוֹנִים</span>
           </button>
           <button
             className={`nav-tab ${activeTab === 'album' ? 'active' : ''}`}

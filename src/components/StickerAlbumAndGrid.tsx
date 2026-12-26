@@ -28,8 +28,11 @@ export const StickerAlbumAndGrid: React.FC<StickerAlbumProps> = ({
 }) => {
   const [gridCell, setGridCell] = useState<{ r: number; c: number }>({ r: 3, c: 4 });
   const [showInstallTip, setShowInstallTip] = useState(false);
+  const [showParentReport, setShowParentReport] = useState(false);
 
   const product = gridCell.r * gridCell.c;
+  const totalAttempts = progress.firstTryCount + progress.assistedCount;
+  const firstTryPct = totalAttempts > 0 ? Math.round((progress.firstTryCount / totalAttempts) * 100) : 0;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -125,7 +128,17 @@ export const StickerAlbumAndGrid: React.FC<StickerAlbumProps> = ({
             </button>
             <button
               className="btn-tactile btn-paper"
-              style={{ minHeight: 42, padding: '6px 14px', fontSize: '0.88rem' }}
+              style={{ minHeight: 40, padding: '6px 14px', fontSize: '0.86rem' }}
+              onClick={() => {
+                playTap();
+                setShowParentReport((v) => !v);
+              }}
+            >
+              👨‍👩‍👧 דּוֹחַ הֲבָנָה לַהוֹרִים
+            </button>
+            <button
+              className="btn-tactile btn-paper"
+              style={{ minHeight: 40, padding: '6px 14px', fontSize: '0.86rem' }}
               onClick={() => {
                 playTap();
                 setShowInstallTip((v) => !v);
@@ -135,6 +148,57 @@ export const StickerAlbumAndGrid: React.FC<StickerAlbumProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Quiet Parent Insights Drawer (hidden from kid flow, calm & constructive!) */}
+        {showParentReport && (
+          <div
+            style={{
+              marginTop: 14,
+              background: '#FFFFFF',
+              borderRadius: 20,
+              padding: 16,
+              border: '3px solid #CBE4FA',
+            }}
+          >
+            <h3 style={{ margin: '0 0 10px', fontSize: '1.1rem', fontWeight: 900, color: '#14588F' }}>
+              👨‍👩‍👧 תמונת מצב הבנה (להורים בלבד)
+            </h3>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+              <div style={{ background: '#E9FBF1', borderRadius: 14, padding: 10 }}>
+                <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#166E3E' }}>נפתרו בניסיון ראשון</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#125932' }}>
+                  {progress.firstTryCount} ({firstTryPct}%)
+                </div>
+              </div>
+              <div style={{ background: '#FFF5DD', borderRadius: 14, padding: 10 }}>
+                <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#8F5000' }}>תיקנה טעויות של לולו 🐣</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#754000' }}>
+                  {progress.teachLuluSolved.length}
+                </div>
+              </div>
+              <div style={{ background: '#E6F4FF', borderRadius: 14, padding: 10 }}>
+                <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#14588F' }}>קשר כפל↔חילוק (תרגיל תאום)</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#0F4470' }}>
+                  {progress.twinChecksPassed}
+                </div>
+              </div>
+              <div style={{ background: '#F7ECFF', borderRadius: 14, padding: 10 }}>
+                <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#692496' }}>עובדות כפל שולטת בהן</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#53197A' }}>
+                  {progress.masteredFacts.length}
+                </div>
+              </div>
+            </div>
+            <p style={{ margin: '10px 0 0', fontSize: '0.9rem', color: '#3F4C59', lineHeight: 1.5 }}>
+              💡 <strong>טיפ להורים:</strong>{' '}
+              {progress.divSolvedCount < progress.mulSolvedCount / 2
+                ? 'היא מתקדמת נהדר בכפל! כדאי לשחק יחד בסינון "חילוק ÷" או ב"תרגיל התאום" בסוף כל חידה.'
+                : progress.firstTryCount >= 6 && firstTryPct >= 75
+                  ? 'שליטה מצוינת בניסיון ראשון! כדאי להעלות אותה לרמה 3–4 במסע האינסופי (חידות מספר חסר ופירוק בראש).'
+                  : 'מעולה שהיא מתנסה ולומדת מהטכניקות — נסו יחד את צפרדע הקפיצות ואת אתגרי "תקני את לולו" בכל עולם.'}
+            </p>
+          </div>
+        )}
 
         {showInstallTip && (
           <div

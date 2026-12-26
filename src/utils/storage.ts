@@ -10,6 +10,12 @@ export interface PlayerProgress {
   divSolvedCount: number;
   arcadePoppedCount: number;
   labSharedCount: number;
+  // Quiet understanding analytics for parents (never stressful for child!)
+  firstTryCount: number;
+  assistedCount: number;
+  twinChecksPassed: number;
+  teachLuluSolved: string[]; // worldIds where she caught Lulu's mistake!
+  builderChallengesSolved: number;
   soundOn: boolean;
   voiceOn: boolean;
   monsterColor: MonsterPalette;
@@ -30,6 +36,11 @@ export const DEFAULT_PROGRESS: PlayerProgress = {
   divSolvedCount: 0,
   arcadePoppedCount: 0,
   labSharedCount: 0,
+  firstTryCount: 0,
+  assistedCount: 0,
+  twinChecksPassed: 0,
+  teachLuluSolved: [],
+  builderChallengesSolved: 0,
   soundOn: true,
   voiceOn: true,
   monsterColor: 'orange',
