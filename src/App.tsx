@@ -1,14 +1,21 @@
 import { useEffect, useState } from 'react';
-import { STICKERS, WORLDS } from './data/gameData';
-import type { FlapRiddle, WorldConfig } from './data/gameData';
+import { PRAISE_PHRASES, STICKERS } from './data/gameData';
 import { DEFAULT_PROGRESS, loadProgress, saveProgress } from './utils/storage';
-import type { MonsterAccessory, MonsterPalette, PlayerProgress } from './utils/storage';
-import { playStickerUnlock, playTap, playVoice, setSoundEnabled, setVoiceEnabled } from './utils/sound';
-import { ConfettiBurst, LuluMonster } from './components/StoryArt';
-import { WorldSpreadView } from './components/WorldSpreadView';
-import { GroupingLab } from './components/GroupingLab';
-import { EndlessJourney } from './components/EndlessJourney';
-import { StickerAlbumAndGrid } from './components/StickerAlbumAndGrid';
+import type { MonsterPalette, PlayerProgress } from './utils/storage';
+import { CHAPTER_JUMPS, getStageAt } from './utils/journeyStream';
+import type { JourneyStage } from './utils/journeyStream';
+import {
+  playCorrect,
+  playStickerUnlock,
+  playTap,
+  playVoice,
+  playWrong,
+  setSoundEnabled,
+  setVoiceEnabled,
+  stopVoice,
+} from './utils/sound';
+import { ACCESSORIES_META, ConfettiBurst, LuluMonster } from './components/StoryArt';
+import { Scene3DCanvas } from './components/Scene3DCanvas';
 import {
   MagicBubblesOverlay,
   RocketFlybyOverlay,
@@ -16,26 +23,33 @@ import {
 } from './components/SurpriseBoxModal';
 import type { SurpriseOutcome } from './components/SurpriseBoxModal';
 
-type ActiveTab = 'worlds' | 'lab' | 'arcade' | 'album';
-
-const LULU_GREETINGS = [
-  'שָׁלוֹם אַלּוּפָה! בּוֹאִי נִפְתַּח לְשׁוֹנִיּוֹת קֶסֶם! ✨',
-  'טָסִים לֶחָלָל, לַקִּרְקָס וְלָאַרְמוֹן! 🚀🎪🏰',
-  'לַחֲצִי עַל הַמַּתָּנָה 🎁 לְמַעְלָה כְּשֶׁהִיא מְנַצְנֶצֶת!',
-  'חַפְּשִׂי בְּכָל עוֹלָם אֶת הַהַפְתָּעָה הַסּוֹדִית הַמְּנַצְנֶצֶת! 🛸',
+const COLOR_OPTIONS: { id: MonsterPalette; dot: string }[] = [
+  { id: 'orange', dot: '#FF8A3D' },
+  { id: 'mint', dot: '#36C98E' },
+  { id: 'berry', dot: '#EE5D9B' },
+  { id: 'sky', dot: '#45A9F5' },
 ];
 
 export default function App() {
   const [progress, setProgress] = useState<PlayerProgress>(() => loadProgress());
-  const [activeTab, setActiveTab] = useState<ActiveTab>('worlds');
-  const [labInitialMode, setLabInitialMode] = useState<'ops' | 'tricks' | 'div' | 'mul'>('ops');
-  const [selectedWorldId, setSelectedWorldId] = useState<string | null>(null);
+  const [started, setStarted] = useState(false);
+  const [stage, setStage] = useState<JourneyStage>(() => getStageAt(loadProgress().stageIndex));
+
+  // Per-stage interactive state (clean, zero clutter!)
+  const [status, setStatus] = useState<'playing' | 'won'>('playing');
+  const [wrongCount, setWrongCount] = useState(0);
+  const [eliminated, setEliminated] = useState<number[]>([]);
+  const [showStrategy, setShowStrategy] = useState(false);
+  const [twinDone, setTwinDone] = useState(false);
+  const [praise, setPraise] = useState(PRAISE_PHRASES[0]);
+
+  // Celebrations, surprises, and compact parent/map drawer
   const [confettiTick, setConfettiTick] = useState(0);
-  const [greetingIdx, setGreetingIdx] = useState(0);
-  const [unlockedToast, setUnlockedToast] = useState<string | null>(null);
   const [surpriseOpen, setSurpriseOpen] = useState(false);
   const [bubblesActive, setBubblesActive] = useState(false);
   const [rocketActive, setRocketActive] = useState(false);
+  const [mapDrawerOpen, setMapDrawerOpen] = useState(false);
+  const [unlockedToast, setUnlockedToast] = useState<string | null>(null);
 
   useEffect(() => {
     setSoundEnabled(progress.soundOn);
@@ -43,162 +57,137 @@ export default function App() {
     saveProgress(progress);
   }, [progress]);
 
+  // Speak stage prompt cleanly when starting or moving to next stage
+  useEffect(() => {
+    if (!started) return;
+    if (stage.voiceQuestionKey) {
+      playVoice(stage.voiceQuestionKey);
+    }
+    return () => stopVoice();
+  }, [started, stage.id, stage.voiceQuestionKey]);
+
   const showToast = (msg: string) => {
     setUnlockedToast(msg);
-    setTimeout(() => setUnlockedToast(null), 4200);
+    setTimeout(() => setUnlockedToast(null), 3800);
   };
 
-  const availableSurprises = Math.max(0, Math.floor(progress.stars / 4) - progress.surprisesOpened);
+  const loadStage = (nextIndex: number) => {
+    stopVoice();
+    const nextStage = getStageAt(nextIndex);
+    setStage(nextStage);
+    setStatus('playing');
+    setWrongCount(0);
+    setEliminated([]);
+    setShowStrategy(false);
+    setTwinDone(false);
+    setPraise(PRAISE_PHRASES[nextIndex % PRAISE_PHRASES.length]);
+    setProgress((p) => ({ ...p, stageIndex: nextIndex }));
+  };
 
-  const grantStickersAndSave = (draft: PlayerProgress, extraStickerIds: string[] = []): PlayerProgress => {
-    const newStickers = new Set(draft.stickers);
-    const newlyAdded: string[] = [];
-
-    const tryAdd = (id: string) => {
-      if (!newStickers.has(id)) {
-        newStickers.add(id);
-        newlyAdded.push(id);
+  const grantRewards = (draft: PlayerProgress): PlayerProgress => {
+    const stickers = new Set(draft.stickers);
+    let newlyUnlocked: string | null = null;
+    const unlock = (id: string) => {
+      if (!stickers.has(id)) {
+        stickers.add(id);
+        newlyUnlocked = id;
       }
     };
 
-    extraStickerIds.forEach(tryAdd);
-    if (draft.mulSolvedCount >= 3) tryAdd('st-cloud');
-    if (draft.divSolvedCount >= 5) tryAdd('st-div-hero');
-    if (draft.arcadePoppedCount >= 5) tryAdd('st-balloon');
-    if (draft.labSharedCount >= 1) tryAdd('st-lab');
-    if (draft.stars >= 10) tryAdd('st-rainbow');
-    if (draft.stars >= 20) tryAdd('st-unicorn');
-    if (draft.stars >= 30) tryAdd('st-star10');
-    if (draft.stars >= 40) tryAdd('st-trophy');
+    if (draft.stars >= 4) unlock('st-apple');
+    if (draft.stars >= 8) unlock('st-butterfly');
+    if (draft.stars >= 12) unlock('st-cloud');
+    if (draft.stars >= 16) unlock('st-kitten');
+    if (draft.stars >= 22) unlock('st-tiger');
+    if (draft.stars >= 28) unlock('st-rocket');
+    if (draft.stars >= 34) unlock('st-ufo');
+    if (draft.stars >= 40) unlock('st-octopus');
+    if (draft.stars >= 48) unlock('st-crown');
+    if (draft.divSolvedCount >= 4) unlock('st-div-hero');
 
-    for (const w of WORLDS) {
-      const solvedInW = w.flaps.filter((f) => draft.solvedFlaps.includes(f.id)).length;
-      if (solvedInW >= 2) {
-        tryAdd(w.stickerId);
-      }
-    }
-
-    if (newlyAdded.length > 0) {
-      const first = STICKERS.find((s) => s.id === newlyAdded[0]);
-      if (first) {
-        showToast(`${first.emoji} זָכִית בְּמַדְבֵּקָה חֲדָשָׁה: ${first.name}!`);
+    if (newlyUnlocked) {
+      const found = STICKERS.find((s) => s.id === newlyUnlocked);
+      if (found) {
+        showToast(`${found.emoji} מַדְבֵּקָה חֲדָשָׁה: ${found.name}!`);
         playStickerUnlock();
       }
     }
 
-    return { ...draft, stickers: Array.from(newStickers) };
+    return { ...draft, stickers: Array.from(stickers) };
   };
 
-  const handleSolveFlap = (riddle: FlapRiddle, world: WorldConfig, firstTry: boolean) => {
+  const handleWinStage = () => {
+    setStatus('won');
     setConfettiTick((t) => t + 1);
-    setProgress((prev) => {
-      const already = prev.solvedFlaps.includes(riddle.id);
-      const solvedFlaps = already ? prev.solvedFlaps : [...prev.solvedFlaps, riddle.id];
-      const factKey = riddle.op === 'mul' ? `${riddle.a}x${riddle.b}` : `${riddle.answer}x${riddle.b}`;
-      const masteredFacts = prev.masteredFacts.includes(factKey)
-        ? prev.masteredFacts
-        : [...prev.masteredFacts, factKey];
+    playCorrect();
+    if (stage.voiceWinKey) playVoice(stage.voiceWinKey);
 
+    const firstTry = wrongCount === 0;
+    const factKey = stage.op === 'mul' ? `${stage.a}x${stage.b}` : stage.op === 'div' ? `${stage.answer}x${stage.b}` : '';
+
+    setProgress((prev) => {
+      const nextStars = prev.stars + (stage.mode === 'teach-lulu' ? 2 : 1);
       const next: PlayerProgress = {
         ...prev,
-        solvedFlaps,
-        masteredFacts,
-        stars: prev.stars + (already ? 1 : 2),
-        mulSolvedCount: prev.mulSolvedCount + (riddle.op === 'mul' ? 1 : 0),
-        divSolvedCount: prev.divSolvedCount + (riddle.op === 'div' ? 1 : 0),
+        stars: nextStars,
+        mulSolvedCount: prev.mulSolvedCount + (stage.op === 'mul' ? 1 : 0),
+        divSolvedCount: prev.divSolvedCount + (stage.op === 'div' ? 1 : 0),
         firstTryCount: prev.firstTryCount + (firstTry ? 1 : 0),
         assistedCount: prev.assistedCount + (firstTry ? 0 : 1),
-      };
-      const solvedInWorld = world.flaps.filter((f) => solvedFlaps.includes(f.id)).length;
-      return grantStickersAndSave(next, solvedInWorld >= 2 ? [world.stickerId] : []);
-    });
-  };
-
-  const handleTwinBonus = () => {
-    setConfettiTick((t) => t + 1);
-    setProgress((prev) =>
-      grantStickersAndSave({
-        ...prev,
-        stars: prev.stars + 1,
-        twinChecksPassed: prev.twinChecksPassed + 1,
-      })
-    );
-  };
-
-  const handleSolveTeachLulu = (worldId: string) => {
-    setConfettiTick((t) => t + 1);
-    setProgress((prev) => {
-      const already = prev.teachLuluSolved.includes(worldId);
-      return grantStickersAndSave({
-        ...prev,
-        stars: prev.stars + (already ? 1 : 2),
-        teachLuluSolved: already ? prev.teachLuluSolved : [...prev.teachLuluSolved, worldId],
-      });
-    });
-  };
-
-  const handleFindEasterEgg = (worldId: string, message: string) => {
-    setConfettiTick((t) => t + 1);
-    if (worldId === 'world-5' || worldId === 'world-6') {
-      setRocketActive(true);
-      setTimeout(() => setRocketActive(false), 2600);
-    }
-    showToast(`🥚 ${message}`);
-    setProgress((prev) => {
-      if (prev.foundEasterEggs.includes(worldId)) return prev;
-      const next: PlayerProgress = {
-        ...prev,
-        foundEasterEggs: [...prev.foundEasterEggs, worldId],
-        stars: prev.stars + 2,
-      };
-      return grantStickersAndSave(next);
-    });
-  };
-
-  const handleFairShareComplete = (total: number, groups: number) => {
-    setConfettiTick((t) => t + 1);
-    const ans = total / groups;
-    setProgress((prev) => {
-      const factKey = `${ans}x${groups}`;
-      const next: PlayerProgress = {
-        ...prev,
-        stars: prev.stars + 2,
-        divSolvedCount: prev.divSolvedCount + 1,
-        labSharedCount: prev.labSharedCount + 1,
-        masteredFacts: prev.masteredFacts.includes(factKey) ? prev.masteredFacts : [...prev.masteredFacts, factKey],
-      };
-      return grantStickersAndSave(next, ['st-lab']);
-    });
-  };
-
-  const handleEndlessSolve = (q: {
-    op: 'mul' | 'div';
-    a: number;
-    b: number;
-    answer: number;
-    firstTry: boolean;
-    isTeachLulu?: boolean;
-  }) => {
-    setConfettiTick((t) => t + 1);
-    setProgress((prev) => {
-      const factKey = q.op === 'mul' ? `${q.a}x${q.b}` : `${q.answer}x${q.b}`;
-      const teachTag = q.isTeachLulu ? `endless-${prev.arcadePoppedCount}` : null;
-      const next: PlayerProgress = {
-        ...prev,
-        stars: prev.stars + (q.isTeachLulu ? 2 : 1),
-        arcadePoppedCount: prev.arcadePoppedCount + 1,
-        mulSolvedCount: prev.mulSolvedCount + (q.op === 'mul' ? 1 : 0),
-        divSolvedCount: prev.divSolvedCount + (q.op === 'div' ? 1 : 0),
-        firstTryCount: prev.firstTryCount + (q.firstTry ? 1 : 0),
-        assistedCount: prev.assistedCount + (q.firstTry ? 0 : 1),
         teachLuluSolved:
-          teachTag && !prev.teachLuluSolved.includes(teachTag)
-            ? [...prev.teachLuluSolved, teachTag]
+          stage.mode === 'teach-lulu' && !prev.teachLuluSolved.includes(stage.id)
+            ? [...prev.teachLuluSolved, stage.id]
             : prev.teachLuluSolved,
-        masteredFacts: prev.masteredFacts.includes(factKey) ? prev.masteredFacts : [...prev.masteredFacts, factKey],
+        masteredFacts:
+          factKey && !prev.masteredFacts.includes(factKey)
+            ? [...prev.masteredFacts, factKey]
+            : prev.masteredFacts,
       };
-      return grantStickersAndSave(next);
+      return grantRewards(next);
     });
+  };
+
+  const handleNumberChoice = (val: number) => {
+    if (status === 'won' || eliminated.includes(val)) return;
+    if (val === stage.answer) {
+      handleWinStage();
+    } else {
+      const nextWrong = wrongCount + 1;
+      setWrongCount(nextWrong);
+      setShowStrategy(true);
+      playWrong();
+      if (nextWrong === 1 && stage.voiceHintKey) {
+        playVoice(stage.voiceHintKey);
+      }
+      setEliminated((prev) => {
+        const set = new Set([...prev, val]);
+        if (nextWrong >= 2) {
+          const anotherWrong = stage.choices.find((c) => c !== stage.answer && !set.has(c));
+          if (anotherWrong !== undefined) set.add(anotherWrong);
+        }
+        return Array.from(set);
+      });
+    }
+  };
+
+  const handleTeachPick = (isCorrect: boolean) => {
+    if (status === 'won') return;
+    if (isCorrect) {
+      handleWinStage();
+    } else {
+      playTap();
+      setShowStrategy(true);
+    }
+  };
+
+  const handleNextStep = () => {
+    playTap();
+    const nextIdx = stage.index + 1;
+    // Automatically pop a Surprise Gift Box every 6 completed stages right in the flow!
+    if (nextIdx > 0 && nextIdx % 6 === 0) {
+      setSurpriseOpen(true);
+    }
+    loadStage(nextIdx);
   };
 
   const handleClaimSurprise = (outcome: SurpriseOutcome) => {
@@ -209,369 +198,590 @@ export default function App() {
       setRocketActive(true);
       setTimeout(() => setRocketActive(false), 2600);
     }
-    setProgress((prev) => {
-      const unlockedAccessories =
+    setProgress((prev) => ({
+      ...prev,
+      unlockedAccessories:
         outcome.kind === 'accessory' && !prev.unlockedAccessories.includes(outcome.accessory)
           ? [...prev.unlockedAccessories, outcome.accessory]
-          : prev.unlockedAccessories;
-      return {
-        ...prev,
-        unlockedAccessories,
-        monsterAccessory: outcome.kind === 'accessory' ? outcome.accessory : prev.monsterAccessory,
-        surprisesOpened: prev.surprisesOpened + 1,
-      };
-    });
+          : prev.unlockedAccessories,
+      monsterAccessory: outcome.kind === 'accessory' ? outcome.accessory : prev.monsterAccessory,
+      surprisesOpened: prev.surprisesOpened + 1,
+    }));
   };
 
-  const selectedWorld = WORLDS.find((w) => w.id === selectedWorldId) || null;
-  const totalFlaps = WORLDS.reduce((acc, w) => acc + w.flaps.length, 0);
+  const totalAttempts = progress.firstTryCount + progress.assistedCount;
+  const firstTryPct = totalAttempts > 0 ? Math.round((progress.firstTryCount / totalAttempts) * 100) : 0;
+  const cyclePct = Math.round((((stage.index % 6) + (status === 'won' ? 1 : 0)) / 6) * 100);
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" style={{ minHeight: '100dvh' }}>
       <ConfettiBurst trigger={confettiTick} />
       <MagicBubblesOverlay active={bubblesActive} onDone={() => setBubblesActive(false)} />
       <RocketFlybyOverlay active={rocketActive} />
 
-      {/* Top Storybook Navigation Bar */}
-      <header className="top-bar">
-        <button
-          className="brand-pill"
-          onClick={() => {
-            playTap();
-            setActiveTab('worlds');
-            setSelectedWorldId(null);
-          }}
-        >
-          <span style={{ fontSize: '1.3rem' }}>📖</span>
-          <span>מַמְלֶכֶת הַכֶּפֶל</span>
-          <span className="brand-sub" style={{ fontWeight: 600, opacity: 0.9, fontSize: '0.88rem' }}>
-            וְהַחִלּוּק
-          </span>
-        </button>
-
-        <div className="stats-row">
-          <button
-            className="stat-chip anim-wiggle"
+      {/* ULTRA-MINIMAL TOP BAR (Zero clutter, zero tabs!) */}
+      <header className="top-bar" style={{ padding: '8px 14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
+          <span
             style={{
-              background: availableSurprises > 0 ? 'linear-gradient(135deg, #FFE066 0%, #FFB82E 100%)' : '#FFF8E8',
-              borderColor: '#FFB82E',
-              color: '#4E2F00',
+              background: stage.accentColor,
+              color: '#FFFFFF',
+              padding: '6px 14px',
+              borderRadius: 999,
+              fontWeight: 900,
+              fontSize: '0.94rem',
+              whiteSpace: 'nowrap',
+              boxShadow: '0 3px 0 rgba(0,0,0,0.16)',
             }}
-            onClick={() => {
-              playTap();
-              setSurpriseOpen(true);
-            }}
-            title="תיבת הפתעה!"
           >
-            <span>🎁</span>
-            <span>{availableSurprises > 0 ? `הַפְתָּעָה! (${availableSurprises})` : 'הַפְתָּעָה'}</span>
-          </button>
+            {stage.worldEmoji} שָׁלָב {stage.index + 1} · {stage.worldName}
+          </span>
 
-          <div className="stat-chip" title="כוכבים שצברת">
+          {/* Smooth Progress Bar toward next Surprise Box! */}
+          {started && (
+            <div
+              style={{
+                flex: 1,
+                maxWidth: 180,
+                height: 12,
+                borderRadius: 999,
+                background: '#F0DEC6',
+                overflow: 'hidden',
+                display: 'flex',
+                alignItems: 'center',
+              }}
+              title="התקדמות לתיבת ההפתעה הבאה!"
+            >
+              <div
+                style={{
+                  width: `${Math.max(12, cyclePct)}%`,
+                  height: '100%',
+                  borderRadius: 999,
+                  background: 'linear-gradient(90deg, #FFB82E 0%, #EF4D56 100%)',
+                  transition: 'width 0.35s ease',
+                }}
+              />
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="stat-chip" style={{ padding: '5px 12px' }}>
             <span>⭐</span>
             <span>{progress.stars}</span>
           </div>
           <button
-            className="stat-chip"
+            className={`icon-round-btn ${progress.soundOn && progress.voiceOn ? 'active' : ''}`}
+            style={{ width: 42, height: 42 }}
             onClick={() => {
-              playTap();
-              setActiveTab('album');
-              setSelectedWorldId(null);
+              const nextOn = !(progress.soundOn && progress.voiceOn);
+              setSoundEnabled(nextOn);
+              setVoiceEnabled(nextOn);
+              if (nextOn) playTap();
+              setProgress((p) => ({ ...p, soundOn: nextOn, voiceOn: nextOn }));
             }}
-            title="מדבקות"
+            aria-label="צליל וקול"
           >
-            <span>🏅</span>
-            <span>
-              {progress.stickers.length}/{STICKERS.length}
-            </span>
+            {progress.soundOn && progress.voiceOn ? '🔊' : '🔇'}
           </button>
           <button
-            className={`icon-round-btn ${progress.soundOn ? 'active' : ''}`}
-            onClick={() =>
-              setProgress((p) => {
-                const next = !p.soundOn;
-                setSoundEnabled(next);
-                if (next) playTap();
-                return { ...p, soundOn: next };
-              })
-            }
-            aria-label="צלילים"
-            title={progress.soundOn ? 'צלילים פעילים' : 'צלילים מושתקים'}
-          >
-            {progress.soundOn ? '🔊' : '🔇'}
-          </button>
-          <button
-            className={`icon-round-btn ${progress.voiceOn ? 'active' : ''}`}
+            className="icon-round-btn"
+            style={{ width: 42, height: 42 }}
             onClick={() => {
               playTap();
-              setProgress((p) => ({ ...p, voiceOn: !p.voiceOn }));
+              setMapDrawerOpen(true);
             }}
-            aria-label="הקראה בעברית"
-            title={progress.voiceOn ? 'הקראה בעברית פעילה' : 'הקראה מושתקת'}
+            aria-label="מפה והורים"
+            title="מפת עולמות ופינת הורים"
           >
-            {progress.voiceOn ? '🗣️' : '🤫'}
+            🗺️
           </button>
         </div>
       </header>
 
-      {/* Sticker / Easter Egg Unlock Toast */}
+      {/* Subtle Sticker Toast */}
       {unlockedToast && (
         <div
           style={{
             position: 'fixed',
-            top: 74,
+            top: 68,
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 100,
             background: 'linear-gradient(135deg, #FFD24C 0%, #FFB124 100%)',
             color: '#3A2300',
-            padding: '12px 22px',
+            padding: '10px 20px',
             borderRadius: 999,
             fontWeight: 900,
-            fontSize: '1.02rem',
-            boxShadow: '0 10px 28px rgba(0,0,0,0.22)',
+            fontSize: '1rem',
+            boxShadow: '0 10px 24px rgba(0,0,0,0.2)',
             border: '3px solid #FFFFFF',
-            animation: 'popIn 0.3s ease',
-            maxWidth: '92vw',
-            textAlign: 'center',
           }}
         >
           {unlockedToast}
         </div>
       )}
 
-      {/* Main Play Stage */}
-      <main className="main-stage">
-        {activeTab === 'worlds' && !selectedWorld && (
-          <>
-            <section className="book-hero">
-              <div className="book-spine-ribbon">
-                כֵּיצַד
-                <br />
-                וּמַדּוּעַ
-              </div>
+      {/* SINGLE CONTINUOUS PLAY STAGE (No Bottom Navigation Bar!) */}
+      <main
+        style={{
+          flex: 1,
+          width: '100%',
+          maxWidth: 780,
+          margin: '0 auto',
+          padding: '14px 14px 26px',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center',
+        }}
+      >
+        {!started ? (
+          /* CLEAN, MAGICAL ONE-BUTTON 3D LAUNCH SCREEN */
+          <div
+            className="panel-card"
+            style={{
+              textAlign: 'center',
+              padding: '22px 20px 26px',
+              background: 'linear-gradient(180deg, #FFFDF8 0%, #FFF2DC 100%)',
+              borderColor: '#F5D4A4',
+            }}
+          >
+            <Scene3DCanvas kind="lulu-hero" a={3} b={3} height={200} />
 
-              <div className="hero-grid">
-                <div>
-                  <h1 className="hero-title">סֵפֶר הַקְּסָמִים שֶׁל לוּחַ הַכֶּפֶל וְהַחִלּוּק</h1>
-                  <p className="hero-subtitle">
-                    מְרִימִים לְשׁוֹנִיּוֹת נִפְתָּחוֹת, טָסִים בֶּחָלָל, מְתַקְּנִים אֶת לוּלוּ וְעוֹלִים רָמוֹת בְּמַסָּע אֵינְסוֹפִי!
-                  </p>
-                  <div className="hero-actions">
-                    <button
-                      className="btn-tactile btn-sun"
-                      onClick={() => {
-                        playTap();
-                        setActiveTab('arcade');
-                      }}
-                    >
-                      🚀 מַסָּע שְׁלָבִים אֵינְסוֹפִי!
-                    </button>
-                    <button
-                      className="btn-tactile btn-sky"
-                      onClick={() => {
-                        playTap();
-                        setSelectedWorldId('world-5');
-                      }}
-                    >
-                      🛰️ שְׁלַב הֶחָלָל (×5)
-                    </button>
-                    <button
-                      className="btn-tactile btn-paper"
-                      onClick={() => {
-                        playTap();
-                        setLabInitialMode('ops');
-                        setActiveTab('lab');
-                      }}
-                    >
-                      🔍 ➕ ➖ ✖️ ➗ הַהֶבְדֵּל
-                    </button>
-                    <button
-                      className="btn-tactile btn-mint"
-                      onClick={() => {
-                        playTap();
-                        setLabInitialMode('tricks');
-                        setActiveTab('lab');
-                      }}
-                    >
-                      🪄 טֶכְנִיקוֹת חִשּׁוּב
-                    </button>
-                  </div>
-                </div>
-
-                <div className="hero-mascot-stage">
-                  <div className="mascot-bubble">{LULU_GREETINGS[greetingIdx]}</div>
-                  <LuluMonster
-                    palette={progress.monsterColor}
-                    accessory={progress.monsterAccessory}
-                    mood="happy"
-                    size={152}
-                    onClick={() => {
-                      playTap();
-                      const next = (greetingIdx + 1) % LULU_GREETINGS.length;
-                      setGreetingIdx(next);
-                      playVoice(`greet-${next}`);
-                    }}
-                  />
-                </div>
-              </div>
-            </section>
-
-            {/* 8 Story Worlds Grid */}
-            <div className="section-heading">
-              <h2>🗺️ בַּחֲרִי עוֹלָם לִפְתֹּחַ לְשׁוֹנִיּוֹת</h2>
-              <span style={{ fontWeight: 800, color: '#6E5A44' }}>
-                {progress.solvedFlaps.length} / {totalFlaps} לְשׁוֹנִיּוֹת פְּתוּחוֹת ⭐
-              </span>
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: -56, position: 'relative', zIndex: 2 }}>
+              <LuluMonster
+                palette={progress.monsterColor}
+                accessory={progress.monsterAccessory}
+                mood="cheer"
+                size={134}
+              />
             </div>
 
-            <div className="worlds-grid">
-              {WORLDS.map((world) => {
-                const done = world.flaps.filter((f) => progress.solvedFlaps.includes(f.id)).length;
-                const pct = Math.round((done / world.flaps.length) * 100);
-                return (
-                  <button
-                    key={world.id}
-                    className="world-card"
+            <h1
+              style={{
+                margin: '4px 0 8px',
+                fontFamily: 'var(--font-display)',
+                fontSize: 'clamp(1.8rem, 4.5vw, 2.6rem)',
+                fontWeight: 900,
+                color: '#C93540',
+              }}
+            >
+              מַמְלֶכֶת הַכֶּפֶל וְהַחִלּוּק
+            </h1>
+            <p style={{ margin: '0 auto 20px', maxWidth: 460, fontSize: '1.08rem', fontWeight: 700, color: '#545066', lineHeight: 1.5 }}>
+              מַסָּע תְּלַת-מְמַדִּי קָסוּם עִם לוּלוּ — מִתְקַדְּמִים שָׁלָב אַחַר שָׁלָב, מְגַלִּים הַפְתָּעוֹת וְלוֹמְדִים כֶּפֶל וְחִלּוּק בְּכֵיף!
+            </p>
+
+            <button
+              className="btn-tactile btn-coral"
+              style={{ fontSize: '1.35rem', padding: '16px 42px', minHeight: 64 }}
+              onClick={() => {
+                playTap();
+                setStarted(true);
+              }}
+            >
+              {progress.stageIndex > 0 ? `▶️ הַמְשִׁיכִי מִשָּׁלָב ${progress.stageIndex + 1}!` : '▶️ בּוֹאִי נַתְחִיל!'}
+            </button>
+          </div>
+        ) : (
+          /* THE ONE SMOOTH, FOCUSED 3D STAGE CARD */
+          <div
+            className="panel-card"
+            style={{
+              padding: '16px 18px 20px',
+              background: '#FFFDF9',
+              borderColor: stage.accentColor,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+            }}
+          >
+            {/* Question Header + Equation */}
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
+              <div style={{ flex: 1 }}>
+                <h2
+                  style={{
+                    margin: '0 0 8px',
+                    fontSize: 'clamp(1.15rem, 2.7vw, 1.48rem)',
+                    lineHeight: 1.4,
+                    fontWeight: 900,
+                  }}
+                >
+                  {stage.questionText}
+                </h2>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span
+                    className="flap-equation-ltr"
                     style={{
-                      background: world.cardBg,
-                      color: world.cardText,
-                      boxShadow: `0 8px 0 ${world.cardShadow}, 0 14px 24px rgba(36,33,46,0.14)`,
-                    }}
-                    onClick={() => {
-                      playTap();
-                      setSelectedWorldId(world.id);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                      background: status === 'won' ? '#E4FAEE' : '#FFF1CC',
+                      color: status === 'won' ? '#177A48' : '#3E2600',
+                      border: `3px solid ${status === 'won' ? '#2BB673' : '#FFB82E'}`,
+                      borderRadius: 16,
+                      padding: '4px 18px',
+                      fontSize: stage.mode === 'teach-lulu' ? '1.15rem' : '1.7rem',
                     }}
                   >
-                    <div className="world-card-top">
-                      <span style={{ fontSize: '2.5rem', lineHeight: 1 }}>{world.worldEmoji}</span>
-                      <span className="world-badge-num">{world.badgeText}</span>
-                    </div>
+                    {status === 'won' && stage.mode === 'question'
+                      ? stage.equationDisplay.replace('?', String(stage.answer))
+                      : stage.equationDisplay}
+                  </span>
+                </div>
+              </div>
 
-                    <div>
-                      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 900, fontSize: '1.25rem' }}>
-                        {world.title}
-                      </div>
-                      <div style={{ fontSize: '0.9rem', opacity: 0.94, marginTop: 4, lineHeight: 1.4 }}>
-                        {world.subtitle}
-                      </div>
-                    </div>
-
-                    <div style={{ marginTop: 'auto', paddingTop: 6 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem', fontWeight: 800, marginBottom: 5 }}>
-                        <span>{done === world.flaps.length ? '🏆 הֻשְׁלַם!' : `${done}/${world.flaps.length} לְשׁוֹנִיּוֹת`}</span>
-                        <span>פִּתְחִי ➜</span>
-                      </div>
-                      <div className="world-progress-bar">
-                        <div className="world-progress-fill" style={{ width: `${pct}%` }} />
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
+              {stage.voiceQuestionKey && (
+                <button
+                  className="icon-round-btn"
+                  onClick={() => playVoice(stage.voiceQuestionKey!)}
+                  aria-label="הקראת השאלה שוב"
+                  title="הקראת השאלה שוב"
+                  style={{ flexShrink: 0 }}
+                >
+                  🗣️
+                </button>
+              )}
             </div>
-          </>
-        )}
 
-        {activeTab === 'worlds' && selectedWorld && (
-          <WorldSpreadView
-            world={selectedWorld}
-            solvedFlaps={progress.solvedFlaps}
-            foundEasterEggs={progress.foundEasterEggs}
-            teachLuluSolved={progress.teachLuluSolved}
-            monsterColor={progress.monsterColor}
-            monsterAccessory={progress.monsterAccessory}
-            onSolveFlap={handleSolveFlap}
-            onTwinBonus={handleTwinBonus}
-            onSolveTeachLulu={handleSolveTeachLulu}
-            onEndlessSolve={handleEndlessSolve}
-            onFindEasterEgg={handleFindEasterEgg}
-            onBack={() => setSelectedWorldId(null)}
-          />
-        )}
+            {/* INTERACTIVE 3D WEBGL SCENE (Touch-rotatable!) */}
+            <Scene3DCanvas
+              kind={stage.scene3d}
+              a={stage.a}
+              b={stage.b}
+              celebrate={status === 'won'}
+              frogHiddenIndex={stage.frogHiddenIndex}
+              splitAnchorA={stage.splitAnchorA}
+              height={215}
+            />
 
-        {activeTab === 'lab' && (
-          <GroupingLab
-            initialMode={labInitialMode}
-            onFairShareComplete={handleFairShareComplete}
-            onOpsQuizCorrect={() => {
-              setConfettiTick((t) => t + 1);
-              setProgress((prev) => grantStickersAndSave({ ...prev, stars: prev.stars + 1 }));
-            }}
-          />
-        )}
+            {/* AUTOMATIC IN-FLOW REAL-WORLD CONTEXT CAPTION (Zero button to click!) */}
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #F0F9FF 0%, #FFF7E6 100%)',
+                border: '2px solid #D3E9FA',
+                borderRadius: 16,
+                padding: '8px 14px',
+                fontSize: '0.94rem',
+                fontWeight: 800,
+                color: '#1D4466',
+                textAlign: 'center',
+              }}
+            >
+              {stage.contextCaption}
+            </div>
 
-        {activeTab === 'arcade' && (
-          <EndlessJourney
-            monsterColor={progress.monsterColor}
-            monsterAccessory={progress.monsterAccessory}
-            onSolveQuestion={handleEndlessSolve}
-          />
-        )}
+            {/* AUTOMATIC STRATEGY TIP (Slides in ONLY if she misses — zero manual hint button!) */}
+            {showStrategy && status === 'playing' && (
+              <div
+                style={{
+                  background: '#FFF3C4',
+                  border: '2.5px solid #FFB82E',
+                  borderRadius: 16,
+                  padding: '10px 14px',
+                  fontWeight: 900,
+                  color: '#523400',
+                  textAlign: 'center',
+                  fontSize: '0.98rem',
+                  animation: 'popIn 0.22s ease',
+                }}
+              >
+                🪄 טֶכְנִיקָה מִלוּלוּ: {stage.strategyLine}
+              </div>
+            )}
 
-        {activeTab === 'album' && (
-          <StickerAlbumAndGrid
-            progress={progress}
-            onChangeMonsterColor={(color: MonsterPalette) => setProgress((p) => ({ ...p, monsterColor: color }))}
-            onChangeMonsterAccessory={(acc: MonsterAccessory) => setProgress((p) => ({ ...p, monsterAccessory: acc }))}
-            onOpenSurprise={() => {
-              playTap();
-              setSurpriseOpen(true);
-            }}
-            onResetProgress={() => setProgress(DEFAULT_PROGRESS)}
-          />
+            {/* PLAY AREA: ANSWERS OR CELEBRATION -> NEXT */}
+            {status === 'won' ? (
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, #E8FBF1 0%, #FFF7D6 100%)',
+                  border: '3px solid #2BB673',
+                  borderRadius: 22,
+                  padding: 14,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                  animation: 'popIn 0.25s ease',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 210 }}>
+                    <LuluMonster
+                      palette={progress.monsterColor}
+                      accessory={progress.monsterAccessory}
+                      mood="cheer"
+                      size={78}
+                    />
+                    <div>
+                      <div style={{ fontSize: '1.2rem', fontWeight: 900, color: '#167A47' }}>{praise}</div>
+                      <div style={{ fontSize: '0.96rem', fontWeight: 700, marginTop: 2 }}>{stage.celebrationText}</div>
+                    </div>
+                  </div>
+                  <button
+                    className="btn-tactile btn-mint"
+                    style={{ fontSize: '1.15rem', padding: '12px 28px' }}
+                    onClick={handleNextStep}
+                  >
+                    לַשָּׁלָב הַבָּא ➜
+                  </button>
+                </div>
+
+                {/* Gentle 1-Tap Fact-Family Twin Bonus (Optional +1 star right in celebration!) */}
+                {stage.twinQuestion && stage.twinChoices && stage.twinAnswer !== undefined && (
+                  <div
+                    style={{
+                      background: '#FFFFFF',
+                      borderRadius: 16,
+                      padding: '8px 12px',
+                      border: '2px solid #CDEFD9',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                    }}
+                  >
+                    {twinDone ? (
+                      <span style={{ fontWeight: 900, color: '#157A47', fontSize: '0.94rem' }}>
+                        🔗✨ אַלּוּפָה! <span className="flap-equation-ltr">{stage.twinQuestion.replace('?', String(stage.twinAnswer))}</span> (+1 ⭐)
+                      </span>
+                    ) : (
+                      <>
+                        <span style={{ fontWeight: 900, fontSize: '0.92rem', color: '#244A34' }}>
+                          🔗 בּוֹנוּס מָהִיר (+1 ⭐):{' '}
+                          <span className="flap-equation-ltr" style={{ color: '#1C75BC', whiteSpace: 'nowrap', display: 'inline-block' }}>
+                            {stage.twinQuestion}
+                          </span>
+                        </span>
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          {stage.twinChoices.map((opt) => (
+                            <button
+                              key={opt}
+                              onClick={() => {
+                                if (opt === stage.twinAnswer) {
+                                  setTwinDone(true);
+                                  playCorrect();
+                                  setProgress((p) => ({
+                                    ...p,
+                                    stars: p.stars + 1,
+                                    twinChecksPassed: p.twinChecksPassed + 1,
+                                  }));
+                                } else {
+                                  playTap();
+                                }
+                              }}
+                              style={{
+                                minWidth: 46,
+                                height: 42,
+                                borderRadius: 12,
+                                background: '#FFF4D2',
+                                border: '2.5px solid #FFB82E',
+                                fontWeight: 900,
+                                fontSize: '1.1rem',
+                              }}
+                            >
+                              {opt}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : stage.mode === 'teach-lulu' && stage.teachOptions ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {stage.teachOptions.map((opt, i) => (
+                  <button
+                    key={i}
+                    onClick={() => handleTeachPick(opt.isCorrect)}
+                    className="answer-btn"
+                    style={{
+                      fontSize: '1.08rem',
+                      minHeight: 62,
+                      padding: '10px 18px',
+                      textAlign: 'right',
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="answer-choices-grid" style={{ marginTop: 2 }}>
+                {stage.choices.map((val) => {
+                  const isElim = eliminated.includes(val);
+                  return (
+                    <button
+                      key={`${stage.id}-${val}`}
+                      disabled={isElim}
+                      className="answer-btn"
+                      style={{
+                        opacity: isElim ? 0.2 : 1,
+                        transform: isElim ? 'scale(0.92)' : undefined,
+                        pointerEvents: isElim ? 'none' : undefined,
+                      }}
+                      onClick={() => handleNumberChoice(val)}
+                    >
+                      {val}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
       </main>
 
-      {/* Tablet & Phone Bottom Navigation */}
-      <nav className="bottom-nav" aria-label="ניווט ראשי">
-        <div className="bottom-nav-inner">
-          <button
-            className={`nav-tab ${activeTab === 'worlds' ? 'active' : ''}`}
-            onClick={() => {
-              playTap();
-              setActiveTab('worlds');
-              setSelectedWorldId(null);
-            }}
-          >
-            <span className="nav-emoji">📖</span>
-            <span>עוֹלָמוֹת</span>
-          </button>
-          <button
-            className={`nav-tab ${activeTab === 'arcade' ? 'active' : ''}`}
-            onClick={() => {
-              playTap();
-              setActiveTab('arcade');
-            }}
-          >
-            <span className="nav-emoji">🚀</span>
-            <span>אֵינְסוֹפִי</span>
-          </button>
-          <button
-            className={`nav-tab ${activeTab === 'lab' ? 'active' : ''}`}
-            onClick={() => {
-              playTap();
-              setActiveTab('lab');
-            }}
-          >
-            <span className="nav-emoji">🧪</span>
-            <span>מַעְבָּדָה</span>
-          </button>
-          <button
-            className={`nav-tab ${activeTab === 'album' ? 'active' : ''}`}
-            onClick={() => {
-              playTap();
-              setActiveTab('album');
-            }}
-          >
-            <span className="nav-emoji">🏅</span>
-            <span>אַלְבּוֹם</span>
-          </button>
-        </div>
-      </nav>
+      {/* COMPACT COLLAPSED MAP / STICKERS / PARENTS DRAWER (Zero visual clutter during play!) */}
+      {mapDrawerOpen && (
+        <div className="modal-backdrop" onClick={() => setMapDrawerOpen(false)}>
+          <div className="modal-card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h2 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 900 }}>🗺️ מַפַּת הַמַּסָּע וּפִנַּת הוֹרִים</h2>
+              <button className="icon-round-btn" onClick={() => setMapDrawerOpen(false)} aria-label="סגירה">
+                ✕
+              </button>
+            </div>
 
-      {/* Interactive Surprise Gift Box Modal */}
+            {/* Quick Chapter Jump */}
+            <div style={{ marginBottom: 16 }}>
+              <div style={{ fontWeight: 900, fontSize: '0.94rem', marginBottom: 8 }}>קְפִיצָה יְשִׁירָה לְשָׁלָב:</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {CHAPTER_JUMPS.map((ch) => (
+                  <button
+                    key={ch.label}
+                    onClick={() => {
+                      playTap();
+                      setStarted(true);
+                      loadStage(ch.startIndex);
+                      setMapDrawerOpen(false);
+                    }}
+                    style={{
+                      padding: '8px 13px',
+                      borderRadius: 999,
+                      background: ch.color,
+                      color: '#FFFFFF',
+                      fontWeight: 900,
+                      fontSize: '0.88rem',
+                      boxShadow: '0 3px 0 rgba(0,0,0,0.16)',
+                    }}
+                  >
+                    {ch.emoji} {ch.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Lulu Dress-Up & Stickers */}
+            <div style={{ background: '#FFF7E8', borderRadius: 18, padding: 12, marginBottom: 14, border: '2px solid #F0D6B4' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <LuluMonster palette={progress.monsterColor} accessory={progress.monsterAccessory} mood="cheer" size={76} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 900, fontSize: '0.94rem', marginBottom: 6 }}>
+                    🎨 לוּלוּ וְהַמַּדְבֵּקוֹת ({progress.stickers.length}/{STICKERS.length})
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+                    {COLOR_OPTIONS.map((c) => (
+                      <button
+                        key={c.id}
+                        onClick={() => {
+                          playTap();
+                          setProgress((p) => ({ ...p, monsterColor: c.id }));
+                        }}
+                        style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: '50%',
+                          background: c.dot,
+                          border: progress.monsterColor === c.id ? '3px solid #24212E' : '2px solid #FFFFFF',
+                        }}
+                        aria-label={c.id}
+                      />
+                    ))}
+                    {ACCESSORIES_META.filter((a) => progress.unlockedAccessories.includes(a.id)).map((acc) => (
+                      <button
+                        key={acc.id}
+                        onClick={() => {
+                          playTap();
+                          setProgress((p) => ({ ...p, monsterAccessory: acc.id }));
+                        }}
+                        style={{
+                          padding: '2px 9px',
+                          borderRadius: 999,
+                          background: progress.monsterAccessory === acc.id ? '#EF4D56' : '#FFFFFF',
+                          color: progress.monsterAccessory === acc.id ? '#FFFFFF' : '#24212E',
+                          fontWeight: 900,
+                          fontSize: '0.84rem',
+                        }}
+                      >
+                        {acc.emoji}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', fontSize: '1.25rem' }}>
+                    {STICKERS.map((s) => (
+                      <span
+                        key={s.id}
+                        style={{ opacity: progress.stickers.includes(s.id) ? 1 : 0.22 }}
+                        title={s.name}
+                      >
+                        {s.emoji}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Quiet Parent Understanding Summary */}
+            <div style={{ background: '#F0F8FF', borderRadius: 18, padding: 12, border: '2px solid #CBE4FA', marginBottom: 12 }}>
+              <div style={{ fontWeight: 900, fontSize: '0.94rem', color: '#14588F', marginBottom: 8 }}>
+                👨‍👩‍👧 דּוֹחַ הֲבָנָה (לַהוֹרִים)
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, textAlign: 'center' }}>
+                <div style={{ background: '#FFFFFF', borderRadius: 12, padding: 8 }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#545066' }}>בניסיון ראשון</div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#167A47' }}>{firstTryPct}%</div>
+                </div>
+                <div style={{ background: '#FFFFFF', borderRadius: 12, padding: 8 }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#545066' }}>תיקנה את לולו</div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#B36200' }}>{progress.teachLuluSolved.length}</div>
+                </div>
+                <div style={{ background: '#FFFFFF', borderRadius: 12, padding: 8 }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#545066' }}>קשר כפל↔חילוק</div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#1C75BC' }}>{progress.twinChecksPassed}</div>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <button
+                className="btn-tactile btn-sun"
+                style={{ minHeight: 40, padding: '6px 14px', fontSize: '0.88rem' }}
+                onClick={() => {
+                  setMapDrawerOpen(false);
+                  setSurpriseOpen(true);
+                }}
+              >
+                🎁 פִּתְחִי תֵּיבַת הַפְתָּעָה
+              </button>
+              <button
+                className="btn-tactile btn-paper"
+                style={{ minHeight: 38, padding: '4px 12px', fontSize: '0.82rem', color: '#C42B37' }}
+                onClick={() => {
+                  if (window.confirm('להתחיל את המסע מהתחלה?')) {
+                    setProgress(DEFAULT_PROGRESS);
+                    loadStage(0);
+                    setMapDrawerOpen(false);
+                  }
+                }}
+              >
+                🔄 הַתְחִילִי מֵחָדָשׁ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Automatic Surprise Box Modal */}
       {surpriseOpen && (
         <SurpriseBoxModal
           unlockedAccessories={progress.unlockedAccessories}

@@ -2,6 +2,7 @@ export type MonsterPalette = 'orange' | 'mint' | 'berry' | 'sky';
 export type MonsterAccessory = 'crown' | 'bow' | 'astronaut' | 'unicorn' | 'shades' | 'tophat';
 
 export interface PlayerProgress {
+  stageIndex: number;
   solvedFlaps: string[];
   stars: number;
   stickers: string[];
@@ -10,11 +11,10 @@ export interface PlayerProgress {
   divSolvedCount: number;
   arcadePoppedCount: number;
   labSharedCount: number;
-  // Quiet understanding analytics for parents (never stressful for child!)
   firstTryCount: number;
   assistedCount: number;
   twinChecksPassed: number;
-  teachLuluSolved: string[]; // worldIds where she caught Lulu's mistake!
+  teachLuluSolved: string[];
   builderChallengesSolved: number;
   soundOn: boolean;
   voiceOn: boolean;
@@ -25,9 +25,10 @@ export interface PlayerProgress {
   surprisesOpened: number;
 }
 
-const STORAGE_KEY = 'kefel_magic_progress_v2';
+const STORAGE_KEY = 'kefel_magic_progress_v3';
 
 export const DEFAULT_PROGRESS: PlayerProgress = {
+  stageIndex: 0,
   solvedFlaps: [],
   stars: 0,
   stickers: [],
