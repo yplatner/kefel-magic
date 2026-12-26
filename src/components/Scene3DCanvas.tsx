@@ -20,10 +20,10 @@ export type Scene3DKind =
 
 export interface Scene3DProps {
   kind: Scene3DKind;
+  op?: 'add' | 'sub' | 'mul' | 'div';
   a: number;
   b: number;
   celebrate?: boolean;
-  highlightStep?: number;
   frogHiddenIndex?: number;
   splitAnchorA?: number;
   height?: number;
@@ -42,7 +42,8 @@ function makeTextTexture(text: string, bg: string, fg: string, borderColor = '#F
   ctx.strokeRect(14, 14, 228, 228);
 
   ctx.fillStyle = fg;
-  ctx.font = 'bold 92px Rubik, Arial Rounded MT Bold, sans-serif';
+  const fontSize = text.length >= 6 ? 56 : text.length >= 4 ? 72 : 98;
+  ctx.font = `bold ${fontSize}px Rubik, Arial Rounded MT Bold, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, 128, 134);
@@ -52,8 +53,30 @@ function makeTextTexture(text: string, bg: string, fg: string, borderColor = '#F
   return tex;
 }
 
+// Computes exact non-overlapping 3D positions for ANY exact count (1..12) across 1 or 2 neat rows!
+function layoutPositions(count: number, maxPerRow = 5, spacingX = 1.62, spacingZ = 1.65): Array<[number, number, number]> {
+  const safe = Math.max(1, Math.min(count, 12));
+  if (safe <= maxPerRow) {
+    const startX = -((safe - 1) * spacingX) / 2;
+    return Array.from({ length: safe }, (_, i) => [startX + i * spacingX, 0, 0]);
+  }
+  const topCount = Math.ceil(safe / 2);
+  const botCount = safe - topCount;
+  const result: Array<[number, number, number]> = [];
+  const topStart = -((topCount - 1) * spacingX) / 2;
+  for (let i = 0; i < topCount; i++) {
+    result.push([topStart + i * spacingX, 0.35, -spacingZ * 0.55]);
+  }
+  const botStart = -((botCount - 1) * spacingX) / 2;
+  for (let i = 0; i < botCount; i++) {
+    result.push([botStart + i * spacingX, -0.35, spacingZ * 0.55]);
+  }
+  return result;
+}
+
 export const Scene3DCanvas: React.FC<Scene3DProps> = ({
   kind,
+  op = 'mul',
   a,
   b,
   celebrate = false,
@@ -89,12 +112,14 @@ export const Scene3DCanvas: React.FC<Scene3DProps> = ({
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
-    camera.position.set(0, 2.35, 8.2);
-    camera.lookAt(0, 0.15, 0);
+    // Pull camera slightly back when showing >5 objects in 2 rows so EVERY object stays 100% visible
+    const totalContainers = op === 'div' ? b : a;
+    const isCrowded = totalContainers > 5 && kind !== 'frog-stones' && kind !== 'split-blocks' && kind !== 'ops-add' && kind !== 'ops-sub';
+    camera.position.set(0, isCrowded ? 3.2 : 2.4, isCrowded ? 9.6 : 8.2);
+    camera.lookAt(0, 0.05, 0);
 
-    // Lush studio 3-point lighting for warm toy-like look
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xffe0b2, 1.15);
-    scene.add(hemi);
+    // Warm glossy 3-point lighting
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xffe0b2, 1.18));
     const keyLight = new THREE.DirectionalLight(0xfff6e5, 1.35);
     keyLight.position.set(5, 8, 7);
     scene.add(keyLight);
@@ -113,47 +138,108 @@ export const Scene3DCanvas: React.FC<Scene3DProps> = ({
       const starMat = new THREE.MeshBasicMaterial({ color: 0xffe484 });
       for (let i = 0; i < count; i++) {
         const s = new THREE.Mesh(starGeo, starMat);
-        s.position.set((Math.random() - 0.5) * 14, (Math.random() - 0.3) * 6, -2.5 - Math.random() * 4);
+        s.position.set((Math.random() - 0.5) * 15, (Math.random() - 0.3) * 6, -3.0 - Math.random() * 4);
         root.add(s);
       }
     };
 
-    const safeGroups = Math.min(Math.max(1, a), 8);
-    const safePer = Math.min(Math.max(1, b), 8);
+    const makeLabeledCube = (label: string, size: number, bg: string, fg: string, sideColor: number, border = '#FFB82E') => {
+      const tex = makeTextTexture(label, bg, fg, border);
+      texturesToDispose.push(tex);
+      const sideMat = new THREE.MeshStandardMaterial({ color: sideColor, roughness: 0.28 });
+      const frontMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.25 });
+      return new THREE.Mesh(new THREE.BoxGeometry(size, size, size), [sideMat, sideMat, sideMat, sideMat, frontMat, frontMat]);
+    };
 
-    // ================= 1. SOLAR SPACE STATION (6x) =================
-    if (kind === 'solar-station') {
+    const colors = [0xef4d56, 0xffb82e, 0x2bb673, 0x36a9e1, 0xf06595, 0x8b5cf6];
+
+    // ================= 0. UNIVERSAL EXACT DIVISION VISUAL (a ÷ b) =================
+    // ALWAYS draws EXACTLY `b` colorful 3D trays/pods + a glowing total crate `a` above them!
+    // Never spoils the answer before solving; once solved (`celebrate`), fills all `b` trays with `a/b`!
+    if (op === 'div' && kind !== 'frog-stones' && kind !== 'split-blocks' && kind !== 'lulu-hero') {
+      if (kind === 'solar-station' || kind === 'space-rockets') addStarfield(45);
+
+      const groupCount = Math.max(1, Math.min(b, 10));
+      const perTrayAns = Math.round(a / Math.max(1, b));
+
+      // Floating Total Crate at top center showing the exact dividend `a` to be shared!
+      const totalBox = makeLabeledCube(String(a), 1.05, '#FFF4CC', '#C93540', 0xffb82e, '#EF4D56');
+      totalBox.position.set(0, 1.48, -0.35);
+      root.add(totalBox);
+      animatedItems.push({ mesh: totalBox, phase: 0, mode: 'bob' });
+
+      const positions = layoutPositions(groupCount, 5, groupCount > 5 ? 1.45 : 1.72, 1.65);
+      positions.forEach(([px, py, pz], g) => {
+        const trayGroup = new THREE.Group();
+        trayGroup.position.set(px, py - 0.72, pz);
+
+        // Colorful 3D tray pedestal
+        const tray = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.62, 0.54, 0.24, 22),
+          new THREE.MeshStandardMaterial({ color: colors[g % colors.length], roughness: 0.28 })
+        );
+        trayGroup.add(tray);
+
+        if (celebrate && perTrayAns <= 6) {
+          // Visual proof once solved: show exact `perTrayAns` glossy 3D items on EVERY tray!
+          for (let j = 0; j < perTrayAns; j++) {
+            const ang = (j / perTrayAns) * Math.PI * 2;
+            const rad = perTrayAns === 1 ? 0 : 0.28;
+            const berry = new THREE.Mesh(
+              new THREE.SphereGeometry(0.17, 14, 14),
+              new THREE.MeshStandardMaterial({ color: 0xef4d56, roughness: 0.2 })
+            );
+            berry.position.set(Math.cos(ang) * rad, 0.3, Math.sin(ang) * rad);
+            trayGroup.add(berry);
+          }
+        } else {
+          // Before solving (or when answer > 6): clean 3D badge showing "?" or solved answer!
+          const badge = makeLabeledCube(
+            celebrate ? String(perTrayAns) : '?',
+            0.56,
+            celebrate ? '#E4FAEE' : '#FFFFFF',
+            celebrate ? '#157A47' : '#1C75BC',
+            celebrate ? 0x2bb673 : 0x6cc7f5,
+            celebrate ? '#2BB673' : '#1C75BC'
+          );
+          badge.position.y = 0.45;
+          trayGroup.add(badge);
+        }
+
+        root.add(trayGroup);
+        animatedItems.push({ mesh: trayGroup, phase: g * 0.6, mode: 'bob' });
+      });
+    }
+
+    // ================= 1. SOLAR SPACE STATION (6x Multiplication) =================
+    else if (kind === 'solar-station') {
       addStarfield(55);
-      // Glowing Golden 3D Sun on right
       const sun = new THREE.Mesh(
-        new THREE.SphereGeometry(1.05, 24, 24),
+        new THREE.SphereGeometry(0.95, 24, 24),
         new THREE.MeshStandardMaterial({ color: 0xffd147, emissive: 0xff9f1c, emissiveIntensity: 0.7, roughness: 0.25 })
       );
-      sun.position.set(4.1, 1.4, -1.2);
+      sun.position.set(4.5, 1.55, -1.6);
       root.add(sun);
       animatedItems.push({ mesh: sun, phase: 0, mode: 'spin' });
 
-      // Animated sunlight energy packets flowing from sun -> station!
       for (let i = 0; i < 6; i++) {
-        const spark = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.14),
-          new THREE.MeshBasicMaterial({ color: 0xffe66d })
-        );
-        spark.position.set(3.4 - i * 0.6, 1.2 - i * 0.15, -0.6);
+        const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.13), new THREE.MeshBasicMaterial({ color: 0xffe66d }));
+        spark.position.set(3.8 - i * 0.6, 1.3 - i * 0.15, -0.8);
         root.add(spark);
         animatedItems.push({ mesh: spark, phase: i * 0.9, mode: 'energy' });
       }
 
-      const stationsCount = Math.min(safeGroups, 6);
-      const spread = stationsCount >= 6 ? 1.42 : 1.65;
-      const startX = -((stationsCount - 1) * spread) / 2 - 0.45;
+      // Render EXACT `a` space stations (e.g. 6 for 6x6, 9 for 9x6 across 2 neat rows!)
+      const positions = layoutPositions(a, 5, a > 5 ? 1.48 : 1.65, 1.8);
       const coreMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.28, metalness: 0.25 });
       const panelMat = new THREE.MeshStandardMaterial({ color: 0x1d8cf8, emissive: 0x0b4f9c, emissiveIntensity: 0.35, roughness: 0.2, metalness: 0.4 });
       const ringMat = new THREE.MeshStandardMaterial({ color: 0x38e5bd, emissive: 0x18a98a, emissiveIntensity: 0.3 });
 
-      for (let i = 0; i < stationsCount; i++) {
+      positions.forEach(([px, py, pz], i) => {
         const station = new THREE.Group();
-        station.position.set(startX + i * spread, (i % 2 === 0 ? 0.25 : -0.35), 0);
+        station.position.set(px - 0.2, py, pz);
+        const scale = a > 5 ? 0.78 : 0.95;
+        station.scale.setScalar(scale);
 
         const core = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.85, 16), coreMat);
         core.rotation.z = Math.PI / 2;
@@ -163,254 +249,258 @@ export const Scene3DCanvas: React.FC<Scene3DProps> = ({
         glowBand.rotation.y = Math.PI / 2;
         station.add(glowBand);
 
-        // Solar panels (3 top + 3 bottom or left/right pairs!)
-        const panelsPerSide = Math.max(1, Math.min(3, Math.ceil(safePer / 2)));
-        for (let p = 0; p < panelsPerSide; p++) {
-          const offset = (p - (panelsPerSide - 1) / 2) * 0.36;
-          const topPanel = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.68, 0.05), panelMat);
-          topPanel.position.set(offset, 0.62, 0);
+        // Exact `b` blue solar panels (e.g. 3 top + 3 bottom = 6 panels!)
+        const topCount = Math.ceil(Math.min(b, 6) / 2);
+        const botCount = Math.min(b, 6) - topCount;
+        for (let p = 0; p < topCount; p++) {
+          const offset = (p - (topCount - 1) / 2) * 0.34;
+          const topPanel = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.64, 0.05), panelMat);
+          topPanel.position.set(offset, 0.58, 0);
           station.add(topPanel);
-
-          const botPanel = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.68, 0.05), panelMat);
-          botPanel.position.set(offset, -0.62, 0);
+        }
+        for (let p = 0; p < botCount; p++) {
+          const offset = (p - (botCount - 1) / 2) * 0.34;
+          const botPanel = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.64, 0.05), panelMat);
+          botPanel.position.set(offset, -0.58, 0);
           station.add(botPanel);
         }
 
         root.add(station);
         animatedItems.push({ mesh: station, phase: i * 0.8, mode: 'bob' });
-      }
+      });
     }
 
-    // ================= 2. SPACE ROCKETS & PLANETS (5x) =================
+    // ================= 2. SPACE ROCKETS & PLANETS (5x Multiplication) =================
     else if (kind === 'space-rockets') {
       addStarfield(55);
-      // Ringed Saturn in back
       const saturn = new THREE.Group();
-      saturn.position.set(-3.9, 1.35, -2.0);
-      saturn.add(new THREE.Mesh(new THREE.SphereGeometry(0.7, 20, 20), new THREE.MeshStandardMaterial({ color: 0xf48c06, roughness: 0.35 })));
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.12, 10, 32), new THREE.MeshStandardMaterial({ color: 0xffd166, roughness: 0.4 }));
+      saturn.position.set(-4.3, 1.45, -2.2);
+      saturn.add(new THREE.Mesh(new THREE.SphereGeometry(0.68, 20, 20), new THREE.MeshStandardMaterial({ color: 0xf48c06, roughness: 0.35 })));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.11, 10, 32), new THREE.MeshStandardMaterial({ color: 0xffd166, roughness: 0.4 }));
       ring.rotation.x = 1.25;
       saturn.add(ring);
       root.add(saturn);
       animatedItems.push({ mesh: saturn, phase: 0.4, mode: 'bob' });
 
-      const count = Math.min(safeGroups, 6);
-      const spread = 1.45;
-      const startX = -((count - 1) * spread) / 2;
+      const positions = layoutPositions(a, 5, a > 5 ? 1.42 : 1.58, 1.75);
       const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.22, metalness: 0.15 });
       const noseMat = new THREE.MeshStandardMaterial({ color: 0xef4d56, roughness: 0.25 });
       const winMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.4 });
       const flameMat = new THREE.MeshBasicMaterial({ color: 0xffb703 });
 
-      for (let i = 0; i < count; i++) {
+      positions.forEach(([px, py, pz], i) => {
         const rocket = new THREE.Group();
-        rocket.position.set(startX + i * spread, (i % 2 === 0 ? 0.25 : -0.2), 0);
+        rocket.position.set(px, py, pz);
+        if (a > 5) rocket.scale.setScalar(0.8);
 
-        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 1.1, 18), bodyMat);
-        rocket.add(body);
-
+        rocket.add(new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 1.1, 18), bodyMat));
         const nose = new THREE.Mesh(new THREE.ConeGeometry(0.29, 0.55, 18), noseMat);
         nose.position.y = 0.82;
         rocket.add(nose);
 
-        // Windows representing b (up to 3)
-        const wins = Math.min(3, safePer);
-        for (let w = 0; w < wins; w++) {
-          const win = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), winMat);
-          win.position.set(0, 0.3 - w * 0.28, 0.27);
-          rocket.add(win);
+        if (b <= 3) {
+          for (let w = 0; w < b; w++) {
+            const win = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), winMat);
+            win.position.set(0, 0.3 - w * 0.28, 0.27);
+            rocket.add(win);
+          }
+        } else {
+          const badge = makeLabeledCube(`×${b}`, 0.48, '#FFF4CC', '#C93540', 0x38bdf8, '#FFB82E');
+          badge.position.set(0, 0.05, 0.22);
+          rocket.add(badge);
         }
 
-        const flame = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.55, 12), flameMat);
+        const flame = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.52, 12), flameMat);
         flame.rotation.x = Math.PI;
-        flame.position.y = -0.82;
+        flame.position.y = -0.8;
         rocket.add(flame);
 
         root.add(rocket);
         animatedItems.push({ mesh: rocket, phase: i * 0.7, mode: 'bob' });
-      }
+      });
     }
 
-    // ================= 3. SKY CLOUDS & RAINDROPS (2x) =================
+    // ================= 3. SKY CLOUDS & RAINDROPS (2x Multiplication) =================
     else if (kind === 'sky-clouds') {
-      const count = Math.min(safeGroups, 5);
-      const spread = 2.0;
-      const startX = -((count - 1) * spread) / 2;
+      const positions = layoutPositions(a, 5, a > 4 ? 1.55 : 2.15, 1.7);
       const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
       const dropMat = new THREE.MeshStandardMaterial({ color: 0x2299ef, emissive: 0x0d5fa8, emissiveIntensity: 0.2, roughness: 0.15 });
 
-      // Cheerful Sun
       const sun = new THREE.Mesh(new THREE.SphereGeometry(0.75, 20, 20), new THREE.MeshStandardMaterial({ color: 0xffd147, emissive: 0xffaa00, emissiveIntensity: 0.45 }));
       sun.position.set(4.1, 1.65, -2);
       root.add(sun);
 
-      for (let i = 0; i < count; i++) {
+      positions.forEach(([px, py, pz], i) => {
         const cloud = new THREE.Group();
-        cloud.position.set(startX + i * spread, 0.85, 0);
+        cloud.position.set(px, py + 0.75, pz);
+        if (a > 4) cloud.scale.setScalar(0.8);
 
-        const p1 = new THREE.Mesh(new THREE.SphereGeometry(0.56, 18, 18), cloudMat);
-        const p2 = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 16), cloudMat);
-        p2.position.set(-0.46, -0.08, 0.05);
-        const p3 = new THREE.Mesh(new THREE.SphereGeometry(0.44, 16, 16), cloudMat);
-        p3.position.set(0.46, -0.06, -0.05);
+        const p1 = new THREE.Mesh(new THREE.SphereGeometry(0.54, 18, 18), cloudMat);
+        const p2 = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 16), cloudMat);
+        p2.position.set(-0.44, -0.08, 0.05);
+        const p3 = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 16), cloudMat);
+        p3.position.set(0.44, -0.06, -0.05);
         cloud.add(p1, p2, p3);
         root.add(cloud);
         animatedItems.push({ mesh: cloud, phase: i * 0.9, mode: 'bob' });
 
-        // Falling 3D raindrops beneath each cloud!
-        const drops = Math.min(safePer, 6);
-        for (let d = 0; d < drops; d++) {
-          const drop = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), dropMat);
-          drop.scale.set(0.85, 1.35, 0.85);
-          const col = d % 3;
-          const row = Math.floor(d / 3);
-          drop.position.set(startX + i * spread + (col - 1) * 0.36, -0.2 - row * 0.55, 0.1);
-          root.add(drop);
-          animatedItems.push({ mesh: drop, phase: i + d * 0.6, mode: 'rain' });
+        if (b <= 6) {
+          // Exact `b` falling raindrops under each cloud!
+          const cols = Math.min(3, b);
+          for (let d = 0; d < b; d++) {
+            const drop = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), dropMat);
+            drop.scale.set(0.85, 1.35, 0.85);
+            const col = d % cols;
+            const row = Math.floor(d / cols);
+            drop.position.set(px + (col - (cols - 1) / 2) * 0.36, py - 0.15 - row * 0.5, pz + 0.1);
+            root.add(drop);
+            animatedItems.push({ mesh: drop, phase: i + d * 0.6, mode: 'rain' });
+          }
+        } else {
+          // For 7 or 8 drops/kids per cloud, display exact `×b` badge clearly so count is 100% honest!
+          const badge = makeLabeledCube(`×${b}`, 0.68, '#E6F4FF', '#14588F', 0x2299ef, '#FFFFFF');
+          badge.position.set(px, py - 0.25, pz + 0.15);
+          root.add(badge);
+          animatedItems.push({ mesh: badge, phase: i * 0.8, mode: 'bob' });
         }
-      }
+      });
     }
 
-    // ================= 4. CIRCUS FIRE HOOPS (4x) =================
+    // ================= 4. CIRCUS FIRE HOOPS (4x Multiplication) =================
     else if (kind === 'circus-hoops') {
       const floor = new THREE.Mesh(
-        new THREE.CylinderGeometry(4.8, 5.0, 0.3, 32),
+        new THREE.CylinderGeometry(5.0, 5.2, 0.3, 32),
         new THREE.MeshStandardMaterial({ color: 0xe67e22, roughness: 0.5 })
       );
-      floor.position.y = -1.55;
+      floor.position.y = -1.6;
       root.add(floor);
 
-      const count = Math.min(safeGroups, 5);
-      const spread = 1.7;
-      const startX = -((count - 1) * spread) / 2;
+      const positions = layoutPositions(a, 5, a > 4 ? 1.52 : 1.75, 1.7);
       const hoopMat = new THREE.MeshStandardMaterial({ color: 0xff6b35, emissive: 0xff3d00, emissiveIntensity: 0.45, roughness: 0.25 });
       const starBallMat = new THREE.MeshStandardMaterial({ color: 0xffd147, roughness: 0.22 });
 
-      for (let i = 0; i < count; i++) {
+      positions.forEach(([px, py, pz], i) => {
         const g = new THREE.Group();
-        g.position.set(startX + i * spread, 0.1, 0);
+        g.position.set(px, py + 0.1, pz);
+        if (a > 4) g.scale.setScalar(0.84);
 
-        const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.11, 14, 30), hoopMat);
-        g.add(hoop);
+        g.add(new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.11, 14, 30), hoopMat));
 
-        // Glowing balls inside hoop representing b
-        const balls = Math.min(safePer, 6);
-        for (let j = 0; j < balls; j++) {
-          const angle = (j / balls) * Math.PI * 2;
-          const orb = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 12), starBallMat);
-          orb.position.set(Math.cos(angle) * 0.36, Math.sin(angle) * 0.36, 0.15);
-          g.add(orb);
+        if (b <= 6) {
+          for (let j = 0; j < b; j++) {
+            const angle = (j / b) * Math.PI * 2;
+            const orb = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 12), starBallMat);
+            orb.position.set(Math.cos(angle) * 0.36, Math.sin(angle) * 0.36, 0.15);
+            g.add(orb);
+          }
+        } else {
+          const badge = makeLabeledCube(`×${b}`, 0.62, '#FFF4CC', '#C42B37', 0xffb82e, '#EF4D56');
+          g.add(badge);
         }
 
         root.add(g);
         animatedItems.push({ mesh: g, phase: i * 0.75, mode: 'bob' });
-      }
+      });
     }
 
-    // ================= 5. OCEAN PEARLS & BUBBLES (7x-8x) =================
+    // ================= 5. OCEAN PEARLS & BUBBLES (7x-8x Multiplication) =================
     else if (kind === 'ocean-pearls') {
       const sand = new THREE.Mesh(
         new THREE.CylinderGeometry(5.2, 5.4, 0.35, 32),
         new THREE.MeshStandardMaterial({ color: 0xe8c580, roughness: 0.75 })
       );
-      sand.position.y = -1.55;
+      sand.position.y = -1.6;
       root.add(sand);
 
-      const count = Math.min(safeGroups, 5);
-      const spread = 1.65;
-      const startX = -((count - 1) * spread) / 2;
+      const positions = layoutPositions(a, 5, a > 5 ? 1.48 : 1.75, 1.7);
       const shellMat = new THREE.MeshStandardMaterial({ color: 0xff8fab, roughness: 0.35 });
       const pearlMat = new THREE.MeshStandardMaterial({ color: 0xfffdf7, emissive: 0xffe8a3, emissiveIntensity: 0.25, roughness: 0.1, metalness: 0.25 });
 
-      for (let i = 0; i < count; i++) {
+      positions.forEach(([px, py, pz], i) => {
         const clam = new THREE.Group();
-        clam.position.set(startX + i * spread, -0.5, 0);
+        clam.position.set(px, py - 0.5, pz);
+        if (a > 5) clam.scale.setScalar(0.82);
 
-        const bottomShell = new THREE.Mesh(new THREE.SphereGeometry(0.62, 18, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), shellMat);
-        clam.add(bottomShell);
-
-        const topShell = new THREE.Mesh(new THREE.SphereGeometry(0.62, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), shellMat);
-        topShell.position.set(0, 0.12, -0.25);
+        clam.add(new THREE.Mesh(new THREE.SphereGeometry(0.6, 18, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), shellMat));
+        const topShell = new THREE.Mesh(new THREE.SphereGeometry(0.6, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), shellMat);
+        topShell.position.set(0, 0.12, -0.24);
         topShell.rotation.x = -0.68;
         clam.add(topShell);
 
-        // Pearls inside!
-        const pearls = Math.min(safePer, 6);
-        for (let p = 0; p < pearls; p++) {
-          const angle = (p / pearls) * Math.PI * 2;
-          const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 14), pearlMat);
-          pearl.position.set(Math.cos(angle) * 0.26, 0.08, Math.sin(angle) * 0.22);
-          clam.add(pearl);
+        if (b <= 6) {
+          for (let p = 0; p < b; p++) {
+            const angle = (p / b) * Math.PI * 2;
+            const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 14), pearlMat);
+            pearl.position.set(Math.cos(angle) * 0.26, 0.08, Math.sin(angle) * 0.22);
+            clam.add(pearl);
+          }
+        } else {
+          const badge = makeLabeledCube(`×${b}`, 0.56, '#FFFDF7', '#0E7490', 0x7ce4f7, '#FFE066');
+          badge.position.y = 0.25;
+          clam.add(badge);
         }
 
         root.add(clam);
         animatedItems.push({ mesh: clam, phase: i * 0.6, mode: 'bob' });
-      }
+      });
 
-      // Rising translucent ocean bubbles
       const bubMat = new THREE.MeshStandardMaterial({ color: 0xc2f6ff, transparent: true, opacity: 0.55, roughness: 0.1 });
-      for (let i = 0; i < 10; i++) {
-        const bub = new THREE.Mesh(new THREE.SphereGeometry(0.12 + (i % 3) * 0.05, 12, 12), bubMat);
-        bub.position.set((i - 4.5) * 0.85, -0.8 + (i % 3) * 0.7, -0.8);
+      for (let i = 0; i < 8; i++) {
+        const bub = new THREE.Mesh(new THREE.SphereGeometry(0.12 + (i % 3) * 0.04, 12, 12), bubMat);
+        bub.position.set((i - 3.5) * 1.0, -0.5 + (i % 3) * 0.6, -1.2);
         root.add(bub);
         animatedItems.push({ mesh: bub, phase: i * 0.9, mode: 'bob' });
       }
     }
 
-    // ================= 6. CASTLE GEMS & TOWERS (9x-10x) =================
+    // ================= 6. CASTLE GEMS & TOWERS (9x-10x Multiplication) =================
     else if (kind === 'castle-gems') {
-      const count = Math.min(safeGroups, 5);
-      const spread = 1.65;
-      const startX = -((count - 1) * spread) / 2;
+      const positions = layoutPositions(a, 5, a > 5 ? 1.42 : 1.72, 1.75);
       const towerMat = new THREE.MeshStandardMaterial({ color: 0xffe3f1, roughness: 0.4 });
       const roofMat = new THREE.MeshStandardMaterial({ color: 0xf06595, roughness: 0.3 });
       const gemMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.45, roughness: 0.1, metalness: 0.35 });
 
-      for (let i = 0; i < count; i++) {
+      positions.forEach(([px, py, pz], i) => {
         const turret = new THREE.Group();
-        turret.position.set(startX + i * spread, -0.55, 0);
+        turret.position.set(px, py - 0.55, pz);
+        if (a > 5) turret.scale.setScalar(0.78);
 
-        const wall = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 1.35, 16), towerMat);
-        turret.add(wall);
-
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.56, 0.85, 16), roofMat);
-        roof.position.y = 1.1;
+        turret.add(new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.46, 1.25, 16), towerMat));
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.54, 0.78, 16), roofMat);
+        roof.position.y = 1.02;
         turret.add(roof);
 
-        // Sparkling spinning 3D gem above each tower!
-        const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.32), gemMat);
-        gem.position.y = 1.85;
+        const badge = makeLabeledCube(`×${b}`, 0.5, '#FFF0F6', '#9C1C52', 0xf06595, '#FFFFFF');
+        badge.position.set(0, 0.05, 0.32);
+        turret.add(badge);
+
+        const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.28), gemMat);
+        gem.position.y = 1.72;
         turret.add(gem);
         animatedItems.push({ mesh: gem, phase: i * 0.8, mode: 'spin' });
 
         root.add(turret);
         animatedItems.push({ mesh: turret, phase: i * 0.5, mode: 'bob' });
-      }
+      });
     }
 
-    // ================= 7. CLOSED 3D MYSTERY PODS (Tier 2 — Stops 1-by-1 counting!) =================
+    // ================= 7. CLOSED 3D MYSTERY PODS (Tier 2+ — Exact `a` pods labeled `×b`!) =================
     else if (kind === 'mystery-pods') {
-      const count = Math.min(safeGroups, 6);
-      const spread = count > 4 ? 1.38 : 1.72;
-      const startX = -((count - 1) * spread) / 2;
-      const tex = makeTextTexture(`×${b}`, '#FFF4CC', '#C93540', '#FFB82E');
-      texturesToDispose.push(tex);
-      const sideMat = new THREE.MeshStandardMaterial({ color: 0x248ee0, roughness: 0.28 });
-      const frontMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.25 });
-      const cubeMats = [sideMat, sideMat, sideMat, sideMat, frontMat, frontMat];
+      const positions = layoutPositions(a, 5, a > 5 ? 1.38 : 1.65, 1.65);
+      const podSize = a > 5 ? 0.92 : 1.08;
 
-      for (let i = 0; i < count; i++) {
-        const pod = new THREE.Mesh(new THREE.BoxGeometry(1.08, 1.08, 1.08), cubeMats);
-        pod.position.set(startX + i * spread, (i % 2 === 0 ? 0.2 : -0.15), 0);
-        pod.rotation.y = (i - (count - 1) / 2) * 0.14;
+      positions.forEach(([px, py, pz], i) => {
+        const pod = makeLabeledCube(`×${b}`, podSize, '#FFF4CC', '#C93540', 0x248ee0, '#FFB82E');
+        pod.position.set(px, py, pz);
+        pod.rotation.y = (px / 6) * -0.25;
         root.add(pod);
         animatedItems.push({ mesh: pod, phase: i * 0.65, mode: 'bob' });
-      }
+      });
     }
 
     // ================= 8. 3D FROG STEPPING STONES (Skip-Counting Number Line!) =================
     else if (kind === 'frog-stones') {
-      const steps = Math.min(Math.max(4, a), 7);
+      const steps = Math.min(Math.max(4, a), 8);
       const hidden = frogHiddenIndex ?? steps;
       const spread = 7.4 / Math.max(steps, 1);
       const startX = -3.7;
@@ -418,12 +508,17 @@ export const Scene3DCanvas: React.FC<Scene3DProps> = ({
       for (let i = 0; i <= steps; i++) {
         const isTarget = i === hidden;
         const val = i * b;
-        const label = isTarget ? '?' : String(val);
-        const tex = makeTextTexture(label, isTarget ? '#FFE066' : '#E7FAEF', isTarget ? '#C93540' : '#157A47', isTarget ? '#EF4D56' : '#2BB673');
+        const label = isTarget && !celebrate ? '?' : String(val);
+        const tex = makeTextTexture(
+          label,
+          isTarget ? '#FFE066' : '#E7FAEF',
+          isTarget ? '#C93540' : '#157A47',
+          isTarget ? '#EF4D56' : '#2BB673'
+        );
         texturesToDispose.push(tex);
 
         const stone = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.48, 0.54, 0.28, 20),
+          new THREE.CylinderGeometry(0.46, 0.52, 0.28, 20),
           [
             new THREE.MeshStandardMaterial({ color: isTarget ? 0xef4d56 : 0x2bb673, roughness: 0.35 }),
             new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3 }),
@@ -434,7 +529,6 @@ export const Scene3DCanvas: React.FC<Scene3DProps> = ({
         stone.rotation.x = 0.45;
         root.add(stone);
 
-        // Cute 3D Green Frog hopping right above the target stone!
         if (isTarget) {
           const frog = new THREE.Group();
           frog.position.set(stone.position.x, stone.position.y + 0.72, 0.15);
@@ -495,12 +589,11 @@ export const Scene3DCanvas: React.FC<Scene3DProps> = ({
       animatedItems.push({ mesh: smallBlock, phase: 1.4, mode: 'bob' });
     }
 
-    // ================= 10. 3D 4-OPS DISCOVERY (ADD / SUB / MUL / DIV) & FOREST =================
+    // ================= 10. ADD, SUB, LULU HERO & FOREST/MUL TRAYS =================
     else {
-      const colors = [0xef4d56, 0xffb82e, 0x2bb673, 0x36a9e1, 0xf06595];
       if (kind === 'ops-add') {
-        // Two colorful groups of glossy 3D berries merging!
-        for (let i = 0; i < Math.min(a, 6); i++) {
+        // Exact `a` red spheres + exact `b` green spheres!
+        for (let i = 0; i < a; i++) {
           const s = new THREE.Mesh(
             new THREE.SphereGeometry(0.36, 18, 18),
             new THREE.MeshStandardMaterial({ color: 0xef4d56, roughness: 0.22 })
@@ -509,7 +602,7 @@ export const Scene3DCanvas: React.FC<Scene3DProps> = ({
           root.add(s);
           animatedItems.push({ mesh: s, phase: i * 0.4, mode: 'bob' });
         }
-        for (let i = 0; i < Math.min(b, 6); i++) {
+        for (let i = 0; i < b; i++) {
           const s = new THREE.Mesh(
             new THREE.SphereGeometry(0.36, 18, 18),
             new THREE.MeshStandardMaterial({ color: 0x2bb673, roughness: 0.22 })
@@ -519,8 +612,9 @@ export const Scene3DCanvas: React.FC<Scene3DProps> = ({
           animatedItems.push({ mesh: s, phase: i * 0.4 + 1.5, mode: 'bob' });
         }
       } else if (kind === 'ops-sub') {
-        const keep = Math.max(1, a - b);
-        for (let i = 0; i < Math.min(a, 9); i++) {
+        const keep = Math.max(0, a - b);
+        const startX = -((a - 1) * 0.78) / 2;
+        for (let i = 0; i < a; i++) {
           const isRemoved = i >= keep;
           const s = new THREE.Mesh(
             new THREE.SphereGeometry(0.34, 18, 18),
@@ -531,12 +625,11 @@ export const Scene3DCanvas: React.FC<Scene3DProps> = ({
               roughness: 0.25,
             })
           );
-          s.position.set(-3.0 + i * 0.78, isRemoved ? 0.95 : -0.15, 0);
+          s.position.set(startX + i * 0.78, isRemoved ? 0.95 : -0.15, 0);
           root.add(s);
           animatedItems.push({ mesh: s, phase: i * 0.5, mode: 'bob' });
         }
       } else if (kind === 'lulu-hero') {
-        // Floating 3D colorful storybook playground for Welcome Screen!
         addStarfield(35);
         const shapes = [
           { geo: new THREE.TorusGeometry(0.55, 0.18, 14, 28), color: 0xffd147, pos: [-2.6, 0.7, -0.5] },
@@ -555,14 +648,12 @@ export const Scene3DCanvas: React.FC<Scene3DProps> = ({
           animatedItems.push({ mesh: m, phase: i * 0.8, mode: 'spin' });
         });
       } else {
-        // Equal 3D pedestals (ops-mul, ops-div, forest-groups!)
-        const pedCount = Math.min(safeGroups, 5);
-        const spread = 1.65;
-        const startX = -((pedCount - 1) * spread) / 2;
-
-        for (let g = 0; g < pedCount; g++) {
+        // Exact `a` equal 3D pedestals with exact `b` berries each!
+        const positions = layoutPositions(a, 5, a > 5 ? 1.48 : 1.7, 1.65);
+        positions.forEach(([px, py, pz], g) => {
           const group = new THREE.Group();
-          group.position.set(startX + g * spread, -0.55, 0);
+          group.position.set(px, py - 0.55, pz);
+          if (a > 5) group.scale.setScalar(0.84);
 
           const tray = new THREE.Mesh(
             new THREE.CylinderGeometry(0.62, 0.54, 0.22, 20),
@@ -570,21 +661,26 @@ export const Scene3DCanvas: React.FC<Scene3DProps> = ({
           );
           group.add(tray);
 
-          const itemsInTray = kind === 'ops-div' ? Math.max(1, Math.min(6, Math.round(a / Math.max(1, b)))) : Math.min(safePer, 6);
-          for (let j = 0; j < itemsInTray; j++) {
-            const ang = (j / itemsInTray) * Math.PI * 2;
-            const rad = itemsInTray === 1 ? 0 : 0.28;
-            const berry = new THREE.Mesh(
-              new THREE.SphereGeometry(0.18, 14, 14),
-              new THREE.MeshStandardMaterial({ color: 0xef4d56, roughness: 0.2 })
-            );
-            berry.position.set(Math.cos(ang) * rad, 0.3, Math.sin(ang) * rad);
-            group.add(berry);
+          if (b <= 6) {
+            for (let j = 0; j < b; j++) {
+              const ang = (j / b) * Math.PI * 2;
+              const rad = b === 1 ? 0 : 0.28;
+              const berry = new THREE.Mesh(
+                new THREE.SphereGeometry(0.18, 14, 14),
+                new THREE.MeshStandardMaterial({ color: 0xef4d56, roughness: 0.2 })
+              );
+              berry.position.set(Math.cos(ang) * rad, 0.3, Math.sin(ang) * rad);
+              group.add(berry);
+            }
+          } else {
+            const badge = makeLabeledCube(`×${b}`, 0.54, '#FFF4CC', '#C93540', 0xef4d56, '#FFB82E');
+            badge.position.y = 0.42;
+            group.add(badge);
           }
 
           root.add(group);
           animatedItems.push({ mesh: group, phase: g * 0.7, mode: 'bob' });
-        }
+        });
       }
     }
 
@@ -621,15 +717,15 @@ export const Scene3DCanvas: React.FC<Scene3DProps> = ({
       if (!isDragging) {
         targetRotY = celebrateRef.current
           ? targetRotY + 0.045
-          : Math.sin(t * 0.55) * 0.22;
+          : Math.sin(t * 0.55) * 0.2;
       }
       currentRotY += (targetRotY - currentRotY) * 0.1;
       root.rotation.y = currentRotY;
-      root.position.y = celebrateRef.current ? Math.abs(Math.sin(t * 7)) * 0.35 : 0;
+      root.position.y = celebrateRef.current ? Math.abs(Math.sin(t * 7)) * 0.32 : 0;
 
       for (const item of animatedItems) {
         if (item.mode === 'bob') {
-          item.mesh.position.y += Math.sin(t * 2.4 + item.phase) * 0.004;
+          item.mesh.position.y += Math.sin(t * 2.4 + item.phase) * 0.0038;
         } else if (item.mode === 'spin') {
           item.mesh.rotation.y = t * 1.1 + item.phase;
           item.mesh.rotation.x = Math.sin(t + item.phase) * 0.25;
@@ -638,8 +734,8 @@ export const Scene3DCanvas: React.FC<Scene3DProps> = ({
           if (item.mesh.position.y < -1.45) item.mesh.position.y = 0.35;
         } else if (item.mode === 'energy') {
           const cycle = ((t * 0.9 + item.phase) % 2.4) / 2.4;
-          item.mesh.position.x = 3.6 - cycle * 4.8;
-          item.mesh.position.y = 1.3 - cycle * 0.9;
+          item.mesh.position.x = 3.8 - cycle * 4.8;
+          item.mesh.position.y = 1.4 - cycle * 0.9;
         } else if (item.mode === 'hop') {
           item.mesh.position.y = 0.22 + Math.abs(Math.sin(t * 3.8)) * 0.55;
         }
@@ -675,7 +771,7 @@ export const Scene3DCanvas: React.FC<Scene3DProps> = ({
       });
       renderer.dispose();
     };
-  }, [kind, a, b, frogHiddenIndex, splitAnchorA, height]);
+  }, [kind, op, a, b, celebrate, frogHiddenIndex, splitAnchorA, height]);
 
   const bgGradient =
     kind === 'solar-station' || kind === 'space-rockets'

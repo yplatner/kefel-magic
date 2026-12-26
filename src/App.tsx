@@ -73,14 +73,14 @@ export default function App() {
     saveProgress(progress);
   }, [progress]);
 
-  // Speak stage prompt cleanly when starting or moving to next stage
+  // Speak stage prompt cleanly ONLY when actively viewing the stage (never behind Gift Box or Map modal!)
   useEffect(() => {
-    if (!started) return;
+    if (!started || surpriseOpen || mapDrawerOpen) return;
     if (stage.voiceQuestionKey) {
       playVoice(stage.voiceQuestionKey);
     }
     return () => stopVoice();
-  }, [started, stage.id, stage.voiceQuestionKey]);
+  }, [started, surpriseOpen, mapDrawerOpen, stage.id, stage.voiceQuestionKey]);
 
   const showToast = (msg: string) => {
     setUnlockedToast(msg);
@@ -475,6 +475,7 @@ export default function App() {
             {/* INTERACTIVE 3D WEBGL SCENE (Touch-rotatable!) */}
             <Scene3DCanvas
               kind={stage.scene3d}
+              op={stage.op}
               a={stage.a}
               b={stage.b}
               celebrate={status === 'won'}
