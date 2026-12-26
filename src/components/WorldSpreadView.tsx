@@ -384,6 +384,7 @@ export const WorldSpreadView: React.FC<WorldSpreadViewProps> = ({
       {activeRiddle && (
         <FlapModal
           riddle={activeRiddle}
+          themeClass={world.themeClass}
           alreadySolved={solvedFlaps.includes(activeRiddle.id)}
           monsterColor={monsterColor}
           monsterAccessory={monsterAccessory}

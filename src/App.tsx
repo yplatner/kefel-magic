@@ -28,6 +28,7 @@ const LULU_GREETINGS = [
 export default function App() {
   const [progress, setProgress] = useState<PlayerProgress>(() => loadProgress());
   const [activeTab, setActiveTab] = useState<ActiveTab>('worlds');
+  const [labInitialMode, setLabInitialMode] = useState<'ops' | 'tricks' | 'div' | 'mul'>('ops');
   const [selectedWorldId, setSelectedWorldId] = useState<string | null>(null);
   const [confettiTick, setConfettiTick] = useState(0);
   const [greetingIdx, setGreetingIdx] = useState(0);
@@ -343,10 +344,21 @@ export default function App() {
                       className="btn-tactile btn-paper"
                       onClick={() => {
                         playTap();
+                        setLabInitialMode('ops');
                         setActiveTab('lab');
                       }}
                     >
-                      🧪 מַעְבָּדַת הַחֲלֻקָּה
+                      🔍 ➕ ➖ ✖️ ➗ הַהֶבְדֵּל
+                    </button>
+                    <button
+                      className="btn-tactile btn-mint"
+                      onClick={() => {
+                        playTap();
+                        setLabInitialMode('tricks');
+                        setActiveTab('lab');
+                      }}
+                    >
+                      🪄 טֶכְנִיקוֹת חִשּׁוּב
                     </button>
                   </div>
                 </div>
@@ -439,7 +451,16 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'lab' && <GroupingLab onFairShareComplete={handleFairShareComplete} />}
+        {activeTab === 'lab' && (
+          <GroupingLab
+            initialMode={labInitialMode}
+            onFairShareComplete={handleFairShareComplete}
+            onOpsQuizCorrect={() => {
+              setConfettiTick((t) => t + 1);
+              setProgress((prev) => grantStickersAndSave({ ...prev, stars: prev.stars + 1 }));
+            }}
+          />
+        )}
 
         {activeTab === 'arcade' && <BalloonArcade onPopCorrect={handleArcadePop} />}
 

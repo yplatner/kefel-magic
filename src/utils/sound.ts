@@ -57,7 +57,7 @@ export function playVoice(key: string) {
   if (!el) return;
   try {
     el.pause();
-    el.src = `./voice/${key}.mp3`;
+    el.src = `./voice/${key}.mp3?v=3`;
     el.currentTime = 0;
     el.volume = 0.96;
     const p = el.play();

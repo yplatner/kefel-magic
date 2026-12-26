@@ -4,9 +4,12 @@ import type { FlapRiddle } from '../data/gameData';
 import { LuluMonster } from './StoryArt';
 import type { MonsterAccessory, MonsterPalette } from '../utils/storage';
 import { playCorrect, playCountPip, playTap, playVoice, playWrong, stopVoice } from '../utils/sound';
+import { getThemedAnswerBtnStyle, VisualRiddleScene } from './VisualRiddleScenes';
+import { RiddleStrategyCoach } from './StrategyCoach';
 
 interface FlapModalProps {
   riddle: FlapRiddle;
+  themeClass: string;
   alreadySolved: boolean;
   monsterColor: MonsterPalette;
   monsterAccessory: MonsterAccessory;
@@ -16,6 +19,7 @@ interface FlapModalProps {
 
 export const FlapModal: React.FC<FlapModalProps> = ({
   riddle,
+  themeClass,
   alreadySolved,
   monsterColor,
   monsterAccessory,
@@ -25,6 +29,7 @@ export const FlapModal: React.FC<FlapModalProps> = ({
   const [selectedChoice, setSelectedChoice] = useState<number | null>(null);
   const [status, setStatus] = useState<'idle' | 'wrong' | 'correct'>(alreadySolved ? 'correct' : 'idle');
   const [showHint, setShowHint] = useState(false);
+  const [stageMode, setStageMode] = useState<'strategy' | 'scene'>('scene');
   const [countedGroups, setCountedGroups] = useState<number[]>([]);
   const [dealtCount, setDealtCount] = useState<number>(alreadySolved && riddle.op === 'div' ? riddle.a : 0);
   const [praise] = useState(() => PRAISE_PHRASES[Math.floor(Math.random() * PRAISE_PHRASES.length)]);
@@ -51,7 +56,6 @@ export const FlapModal: React.FC<FlapModalProps> = ({
       playTap();
       return;
     }
-    // Deal one round (1 item to each group) for intuitive fair sharing!
     const next = Math.min(riddle.a, dealtCount + riddle.b);
     setDealtCount(next);
     playCountPip(Math.floor(next / riddle.b) - 1);
@@ -68,6 +72,8 @@ export const FlapModal: React.FC<FlapModalProps> = ({
     } else {
       setStatus('wrong');
       setShowHint(true);
+      // Automatically offer the smart mental-math technique on a mistake so she learns HOW!
+      setStageMode('strategy');
       playWrong();
       setTimeout(() => setStatus('idle'), 550);
     }
@@ -87,7 +93,7 @@ export const FlapModal: React.FC<FlapModalProps> = ({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         {/* Top bar */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <span className={`flap-tag ${riddle.op}`}>
             {riddle.op === 'mul' ? '✖️ חִידַת כֶּפֶל' : '➗ חִידַת חִלּוּק'}
           </span>
@@ -114,148 +120,66 @@ export const FlapModal: React.FC<FlapModalProps> = ({
 
         {/* Question + Equation */}
         <div style={{ marginTop: 12, textAlign: 'center' }}>
-          <h2 style={{ margin: '0 0 8px', fontSize: 'clamp(1.2rem, 2.8vw, 1.55rem)', lineHeight: 1.4, fontWeight: 900 }}>
+          <h2 style={{ margin: '0 0 8px', fontSize: 'clamp(1.18rem, 2.7vw, 1.5rem)', lineHeight: 1.4, fontWeight: 900 }}>
             {riddle.question}
           </h2>
-          <div
-            className="flap-equation-ltr"
-            style={{
-              display: 'inline-block',
-              background: status === 'correct' ? '#E4FAEE' : '#FFF1CC',
-              color: status === 'correct' ? '#19834E' : '#3A2600',
-              border: `3px solid ${status === 'correct' ? '#2BB673' : '#FFB82E'}`,
-              borderRadius: 18,
-              padding: '6px 22px',
-              fontSize: '1.85rem',
-            }}
-          >
-            {eqText}
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div
+              className="flap-equation-ltr"
+              style={{
+                display: 'inline-block',
+                background: status === 'correct' ? '#E4FAEE' : '#FFF1CC',
+                color: status === 'correct' ? '#19834E' : '#3A2600',
+                border: `3px solid ${status === 'correct' ? '#2BB673' : '#FFB82E'}`,
+                borderRadius: 18,
+                padding: '5px 20px',
+                fontSize: '1.8rem',
+              }}
+            >
+              {eqText}
+            </div>
+
+            {/* Mode Switcher: Custom World Visual Scene vs Mental-Math Strategy Coach! */}
+            <div className="op-pill-group">
+              <button
+                className={`op-pill ${stageMode === 'scene' ? 'active' : ''}`}
+                style={{ padding: '6px 12px', fontSize: '0.88rem' }}
+                onClick={() => {
+                  playTap();
+                  setStageMode('scene');
+                }}
+              >
+                🎨 תְּמוּנַת הָעוֹלָם
+              </button>
+              <button
+                className={`op-pill ${stageMode === 'strategy' ? 'active' : ''}`}
+                style={{ padding: '6px 12px', fontSize: '0.88rem' }}
+                onClick={() => {
+                  playTap();
+                  setStageMode('strategy');
+                }}
+              >
+                🪄 טֶכְנִיקַת חִשּׁוּב!
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Interactive Visual Learning Stage */}
-        <div className="visual-stage">
-          {riddle.op === 'mul' ? (
-            <>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: 8,
-                  marginBottom: 10,
-                  fontSize: '0.92rem',
-                  fontWeight: 800,
-                  color: '#6B4E2E',
-                }}
-              >
-                <span>👆 לַחֲצִי עַל כָּל קְבוּצָה כְּדֵי לִסְפֹּר בִּקְפִיצוֹת שֶׁל {riddle.b}!</span>
-                {countedGroups.length > 0 && (
-                  <span
-                    style={{
-                      background: '#2BB673',
-                      color: '#FFFFFF',
-                      padding: '4px 12px',
-                      borderRadius: 999,
-                    }}
-                  >
-                    סָפַרְתְּ עַד עַכְשָׁו: {countedGroups.length * riddle.b}
-                  </span>
-                )}
-              </div>
-              <div className="groups-grid">
-                {Array.from({ length: riddle.a }).map((_, gIdx) => {
-                  const isCounted = countedGroups.includes(gIdx);
-                  const order = countedGroups.indexOf(gIdx);
-                  return (
-                    <button
-                      key={gIdx}
-                      className={`group-box ${isCounted ? 'counted' : ''}`}
-                      onClick={() => handleGroupTap(gIdx)}
-                    >
-                      <div style={{ fontSize: '0.82rem', fontWeight: 900, color: '#7A644B' }}>
-                        {riddle.groupEmoji} {isCounted ? `#${(order + 1) * riddle.b}` : `קְבוּצָה ${gIdx + 1}`}
-                      </div>
-                      <div
-                        style={{
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          justifyContent: 'center',
-                          gap: 3,
-                          maxWidth: 112,
-                          fontSize: riddle.b > 6 ? '1.1rem' : '1.35rem',
-                          lineHeight: 1.15,
-                        }}
-                      >
-                        {Array.from({ length: riddle.b }).map((__, i) => (
-                          <span key={i}>{riddle.emoji}</span>
-                        ))}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          ) : (
-            <>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: 8,
-                  marginBottom: 10,
-                }}
-              >
-                <span style={{ fontSize: '0.94rem', fontWeight: 800, color: '#6B4E2E' }}>
-                  נִשְׁאֲרוּ לַחֲלֻקָּה: <strong>{riddle.a - dealtCount}</strong> {riddle.emoji}
-                </span>
-                <button
-                  className="btn-tactile btn-sky"
-                  style={{ minHeight: 40, padding: '6px 14px', fontSize: '0.92rem' }}
-                  onClick={handleDealStep}
-                >
-                  {dealtCount < riddle.a ? `🪄 חַלְּקִי סִבּוּב (+1 לְכָל אֶחָד)` : '🔄 חַלְּקִי שׁוּב'}
-                </button>
-              </div>
-              <div className="groups-grid">
-                {Array.from({ length: riddle.b }).map((_, gIdx) => {
-                  const perGroup = Math.floor(dealtCount / riddle.b);
-                  return (
-                    <div
-                      key={gIdx}
-                      className={`group-box ${dealtCount === riddle.a ? 'counted' : ''}`}
-                      onClick={handleDealStep}
-                    >
-                      <div style={{ fontSize: '0.84rem', fontWeight: 900, color: '#7A644B' }}>
-                        {riddle.groupEmoji} ({perGroup})
-                      </div>
-                      <div
-                        style={{
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          justifyContent: 'center',
-                          gap: 3,
-                          minHeight: 32,
-                          maxWidth: 108,
-                          fontSize: '1.22rem',
-                        }}
-                      >
-                        {perGroup === 0 ? (
-                          <span style={{ opacity: 0.35, fontSize: '0.85rem' }}>רֵיק</span>
-                        ) : (
-                          Array.from({ length: perGroup }).map((__, i) => <span key={i}>{riddle.emoji}</span>)
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          )}
-        </div>
+        {/* Interactive Stage: Either bespoke themed Visual Scene OR Mental-Math Strategy Coach */}
+        {stageMode === 'scene' ? (
+          <VisualRiddleScene
+            riddle={riddle}
+            themeClass={themeClass}
+            countedGroups={countedGroups}
+            dealtCount={dealtCount}
+            onGroupTap={handleGroupTap}
+            onDealStep={handleDealStep}
+          />
+        ) : (
+          <div style={{ margin: '12px 0' }}>
+            <RiddleStrategyCoach riddle={riddle} />
+          </div>
+        )}
 
         {/* Answer Choices or Celebration */}
         {status === 'correct' ? (
@@ -303,12 +227,13 @@ export const FlapModal: React.FC<FlapModalProps> = ({
         ) : (
           <>
             <div className="answer-choices-grid">
-              {riddle.choices.map((choice) => {
+              {riddle.choices.map((choice, idx) => {
                 const isWrong = status === 'wrong' && selectedChoice === choice;
                 return (
                   <button
                     key={choice}
                     className={`answer-btn ${isWrong ? 'wrong' : ''}`}
+                    style={getThemedAnswerBtnStyle(themeClass, idx, isWrong)}
                     onClick={() => handleChoice(choice)}
                   >
                     {choice}
@@ -332,11 +257,15 @@ export const FlapModal: React.FC<FlapModalProps> = ({
                 style={{ minHeight: 42, padding: '6px 16px', fontSize: '0.94rem' }}
                 onClick={() => {
                   playTap();
-                  setShowHint((h) => !h);
-                  if (!showHint) playVoice(`h-${riddle.id}`);
+                  const next = !showHint;
+                  setShowHint(next);
+                  if (next) {
+                    setStageMode('strategy');
+                    playVoice(`h-${riddle.id}`);
+                  }
                 }}
               >
-                💡 רֶמֶז מִלּוּלוּ
+                💡 רֶמֶז וְטֶכְנִיקָה מִלּוּלוּ
               </button>
               {showHint && (
                 <div

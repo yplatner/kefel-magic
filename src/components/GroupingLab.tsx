@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { playCorrect, playCountPip, playTap, playVoice, playWrong } from '../utils/sound';
+import { FourOpsGuide } from './FourOpsGuide';
+import { StrategyAcademy } from './StrategyCoach';
 
 const ITEM_CHOICES = [
   { emoji: '🍓', label: 'תּוּתִים' },
@@ -21,11 +23,21 @@ const SHARE_PUZZLES = [
 ];
 
 interface GroupingLabProps {
+  initialMode?: 'ops' | 'tricks' | 'div' | 'mul';
   onFairShareComplete: (total: number, groups: number) => void;
+  onOpsQuizCorrect?: () => void;
 }
 
-export const GroupingLab: React.FC<GroupingLabProps> = ({ onFairShareComplete }) => {
-  const [mode, setMode] = useState<'mul' | 'div'>('div');
+export const GroupingLab: React.FC<GroupingLabProps> = ({
+  initialMode = 'ops',
+  onFairShareComplete,
+  onOpsQuizCorrect,
+}) => {
+  const [mode, setMode] = useState<'ops' | 'tricks' | 'div' | 'mul'>(initialMode);
+
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode]);
 
   // Multiplication builder state
   const [groups, setGroups] = useState(3);
@@ -104,7 +116,25 @@ export const GroupingLab: React.FC<GroupingLabProps> = ({ onFairShareComplete })
             </p>
           </div>
 
-          <div className="op-pill-group">
+          <div className="op-pill-group" style={{ flexWrap: 'wrap' }}>
+            <button
+              className={`op-pill ${mode === 'ops' ? 'active' : ''}`}
+              onClick={() => {
+                playTap();
+                setMode('ops');
+              }}
+            >
+              🔍 ➕ ➖ ✖️ ➗
+            </button>
+            <button
+              className={`op-pill ${mode === 'tricks' ? 'active' : ''}`}
+              onClick={() => {
+                playTap();
+                setMode('tricks');
+              }}
+            >
+              🪄 טֶכְנִיקוֹת חִשּׁוּב
+            </button>
             <button
               className={`op-pill ${mode === 'div' ? 'active' : ''}`}
               onClick={() => {
@@ -112,7 +142,7 @@ export const GroupingLab: React.FC<GroupingLabProps> = ({ onFairShareComplete })
                 setMode('div');
               }}
             >
-              ➗ מְחַלְּקִים בְּשָׁוֶה!
+              ➗ מְחַלְּקִים בְּשָׁוֶה
             </button>
             <button
               className={`op-pill ${mode === 'mul' ? 'active' : ''}`}
@@ -121,13 +151,17 @@ export const GroupingLab: React.FC<GroupingLabProps> = ({ onFairShareComplete })
                 setMode('mul');
               }}
             >
-              ✖️ בּוֹנִים קְבוּצוֹת!
+              ✖️ בּוֹנִים קְבוּצוֹת
             </button>
           </div>
         </div>
       </div>
 
-      {mode === 'div' ? (
+      {mode === 'ops' ? (
+        <FourOpsGuide onQuizCorrect={onOpsQuizCorrect} />
+      ) : mode === 'tricks' ? (
+        <StrategyAcademy />
+      ) : mode === 'div' ? (
         <div className="panel-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
             <div>
