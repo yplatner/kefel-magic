@@ -30,10 +30,26 @@ const COLOR_OPTIONS: { id: MonsterPalette; dot: string }[] = [
   { id: 'sky', dot: '#45A9F5' },
 ];
 
+function getInitialStageIndex(savedIdx: number): number {
+  if (typeof window !== 'undefined') {
+    const match = window.location.hash.match(/stage=(\d+)/);
+    if (match) {
+      const parsed = Math.max(1, parseInt(match[1], 10));
+      return parsed - 1;
+    }
+  }
+  return savedIdx;
+}
+
 export default function App() {
-  const [progress, setProgress] = useState<PlayerProgress>(() => loadProgress());
+  const [progress, setProgress] = useState<PlayerProgress>(() => {
+    const loaded = loadProgress();
+    const initIdx = getInitialStageIndex(loaded.stageIndex);
+    return { ...loaded, stageIndex: initIdx, highestStage: Math.max(loaded.highestStage || 0, initIdx) };
+  });
   const [started, setStarted] = useState(false);
-  const [stage, setStage] = useState<JourneyStage>(() => getStageAt(loadProgress().stageIndex));
+  const [stage, setStage] = useState<JourneyStage>(() => getStageAt(getInitialStageIndex(loadProgress().stageIndex)));
+  const [jumpInput, setJumpInput] = useState<string>(() => String(getInitialStageIndex(loadProgress().stageIndex) + 1));
 
   // Per-stage interactive state (clean, zero clutter!)
   const [status, setStatus] = useState<'playing' | 'won'>('playing');
@@ -73,15 +89,28 @@ export default function App() {
 
   const loadStage = (nextIndex: number) => {
     stopVoice();
-    const nextStage = getStageAt(nextIndex);
+    const safeIdx = Math.max(0, nextIndex);
+    const nextStage = getStageAt(safeIdx);
     setStage(nextStage);
+    setJumpInput(String(safeIdx + 1));
     setStatus('playing');
     setWrongCount(0);
     setEliminated([]);
     setShowStrategy(false);
     setTwinDone(false);
-    setPraise(PRAISE_PHRASES[nextIndex % PRAISE_PHRASES.length]);
-    setProgress((p) => ({ ...p, stageIndex: nextIndex }));
+    setPraise(PRAISE_PHRASES[safeIdx % PRAISE_PHRASES.length]);
+    if (typeof window !== 'undefined') {
+      try {
+        window.history.replaceState(null, '', `#stage=${safeIdx + 1}`);
+      } catch {
+        // ignore history errors in sandboxed iframes
+      }
+    }
+    setProgress((p) => ({
+      ...p,
+      stageIndex: safeIdx,
+      highestStage: Math.max(p.highestStage || 0, safeIdx),
+    }));
   };
 
   const grantRewards = (draft: PlayerProgress): PlayerProgress => {
@@ -129,6 +158,8 @@ export default function App() {
       const nextStars = prev.stars + (stage.mode === 'teach-lulu' ? 2 : 1);
       const next: PlayerProgress = {
         ...prev,
+        stageIndex: stage.index + 1,
+        highestStage: Math.max(prev.highestStage || 0, stage.index + 1),
         stars: nextStars,
         mulSolvedCount: prev.mulSolvedCount + (stage.op === 'mul' ? 1 : 0),
         divSolvedCount: prev.divSolvedCount + (stage.op === 'div' ? 1 : 0),
@@ -641,9 +672,93 @@ export default function App() {
               </button>
             </div>
 
+            {/* Auto-Save Status + Exact Stage Number Jumper */}
+            <div
+              style={{
+                background: '#E9FBF1',
+                border: '2px solid #96DCA8',
+                borderRadius: 16,
+                padding: '10px 12px',
+                marginBottom: 14,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                <span style={{ fontWeight: 900, fontSize: '0.9rem', color: '#146B3E' }}>
+                  💾 ההתקדמות נשמרת אוטומטית באייפד ✅
+                </span>
+                <span style={{ fontWeight: 800, fontSize: '0.84rem', color: '#1D5E3B' }}>
+                  שיא שלב שהגעת אליו: <strong>{Math.max(stage.index + 1, (progress.highestStage || 0) + 1)}</strong>
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  className="btn-tactile btn-paper"
+                  style={{ minHeight: 38, padding: '4px 12px', fontSize: '0.86rem' }}
+                  disabled={stage.index <= 0}
+                  onClick={() => {
+                    playTap();
+                    setStarted(true);
+                    loadStage(Math.max(0, stage.index - 1));
+                    setMapDrawerOpen(false);
+                  }}
+                >
+                  ◀️ שלב קודם
+                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <label htmlFor="stage-jump-input" style={{ fontWeight: 800, fontSize: '0.88rem' }}>
+                    שָׁלָב #:
+                  </label>
+                  <input
+                    id="stage-jump-input"
+                    type="number"
+                    min={1}
+                    max={999}
+                    value={jumpInput}
+                    onChange={(e) => setJumpInput(e.target.value)}
+                    style={{
+                      width: 68,
+                      height: 38,
+                      borderRadius: 12,
+                      border: '2px solid #96DCA8',
+                      textAlign: 'center',
+                      fontWeight: 900,
+                      fontSize: '1rem',
+                      background: '#FFFFFF',
+                    }}
+                  />
+                  <button
+                    className="btn-tactile btn-mint"
+                    style={{ minHeight: 38, padding: '4px 14px', fontSize: '0.88rem' }}
+                    onClick={() => {
+                      const num = Math.max(1, parseInt(jumpInput, 10) || 1);
+                      playTap();
+                      setStarted(true);
+                      loadStage(num - 1);
+                      setMapDrawerOpen(false);
+                    }}
+                  >
+                    קִפְצִי ➜
+                  </button>
+                </div>
+                <button
+                  className="btn-tactile btn-paper"
+                  style={{ minHeight: 38, padding: '4px 12px', fontSize: '0.86rem' }}
+                  onClick={() => {
+                    playTap();
+                    setStarted(true);
+                    loadStage(stage.index + 1);
+                    setMapDrawerOpen(false);
+                  }}
+                >
+                  שלב הבא ▶️
+                </button>
+              </div>
+            </div>
+
             {/* Quick Chapter Jump */}
             <div style={{ marginBottom: 16 }}>
-              <div style={{ fontWeight: 900, fontSize: '0.94rem', marginBottom: 8 }}>קְפִיצָה יְשִׁירָה לְשָׁלָב:</div>
+              <div style={{ fontWeight: 900, fontSize: '0.94rem', marginBottom: 8 }}>אוֹ קְפִיצָה יְשִׁירָה לְעוֹלָם:</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {CHAPTER_JUMPS.map((ch) => (
                   <button

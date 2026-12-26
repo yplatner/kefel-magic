@@ -3,6 +3,7 @@ export type MonsterAccessory = 'crown' | 'bow' | 'astronaut' | 'unicorn' | 'shad
 
 export interface PlayerProgress {
   stageIndex: number;
+  highestStage: number;
   solvedFlaps: string[];
   stars: number;
   stickers: string[];
@@ -29,6 +30,7 @@ const STORAGE_KEY = 'kefel_magic_progress_v3';
 
 export const DEFAULT_PROGRESS: PlayerProgress = {
   stageIndex: 0,
+  highestStage: 0,
   solvedFlaps: [],
   stars: 0,
   stickers: [],
