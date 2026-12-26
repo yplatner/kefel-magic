@@ -3,7 +3,7 @@ import { PRAISE_PHRASES } from '../data/gameData';
 import type { FlapRiddle } from '../data/gameData';
 import { LuluMonster } from './StoryArt';
 import type { MonsterAccessory, MonsterPalette } from '../utils/storage';
-import { playCorrect, playCountPip, playTap, playWrong, speakHebrew } from '../utils/sound';
+import { playCorrect, playCountPip, playTap, playVoice, playWrong, stopVoice } from '../utils/sound';
 
 interface FlapModalProps {
   riddle: FlapRiddle;
@@ -30,8 +30,9 @@ export const FlapModal: React.FC<FlapModalProps> = ({
   const [praise] = useState(() => PRAISE_PHRASES[Math.floor(Math.random() * PRAISE_PHRASES.length)]);
 
   useEffect(() => {
-    speakHebrew(riddle.question);
-  }, [riddle.id, riddle.question]);
+    playVoice(`q-${riddle.id}`);
+    return () => stopVoice();
+  }, [riddle.id]);
 
   const handleGroupTap = (idx: number) => {
     if (!countedGroups.includes(idx)) {
@@ -62,7 +63,7 @@ export const FlapModal: React.FC<FlapModalProps> = ({
     if (val === riddle.answer) {
       setStatus('correct');
       playCorrect();
-      speakHebrew(riddle.celebrationText);
+      playVoice(`c-${riddle.id}`);
       onSolved(riddle);
     } else {
       setStatus('wrong');
@@ -94,7 +95,7 @@ export const FlapModal: React.FC<FlapModalProps> = ({
             <button
               className="btn-tactile btn-paper"
               style={{ minHeight: 42, padding: '6px 14px', fontSize: '0.92rem' }}
-              onClick={() => speakHebrew(riddle.question)}
+              onClick={() => playVoice(`q-${riddle.id}`)}
             >
               🔊 הַקְרִיאִי לִי
             </button>
@@ -332,7 +333,7 @@ export const FlapModal: React.FC<FlapModalProps> = ({
                 onClick={() => {
                   playTap();
                   setShowHint((h) => !h);
-                  if (!showHint) speakHebrew(riddle.hintText);
+                  if (!showHint) playVoice(`h-${riddle.id}`);
                 }}
               >
                 💡 רֶמֶז מִלּוּלוּ

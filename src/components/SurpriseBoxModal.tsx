@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { MonsterAccessory, MonsterPalette } from '../utils/storage';
 import { ACCESSORIES_META, LuluMonster } from './StoryArt';
-import { playCountPip, playStickerUnlock, speakHebrew } from '../utils/sound';
+import { playCountPip, playStickerUnlock, playVoice } from '../utils/sound';
 
 const FUN_JOKES = [
   'מָה אָמַר כּוֹכָב אֶחָד לְכוֹכָב שֵׁנִי בֶּחָלָל? "אַתָּה נוֹצֵץ הַיּוֹם בִּמְיֻחָד!" 🌟',
@@ -47,15 +47,15 @@ export const SurpriseBoxModal: React.FC<SurpriseBoxModalProps> = ({
     if (lockedAcc.length > 0 && Math.random() < 0.72) {
       const pick = lockedAcc[Math.floor(Math.random() * lockedAcc.length)];
       chosen = { kind: 'accessory', accessory: pick.id, label: pick.label, emoji: pick.emoji };
-      speakHebrew(`וואו! הפתעה! זכית באביזר חדש ללולו: ${pick.label}!`);
+      playVoice(`acc-${pick.id}`);
     } else if (Math.random() < 0.5) {
-      const joke = FUN_JOKES[Math.floor(Math.random() * FUN_JOKES.length)];
-      chosen = { kind: 'bubbles', joke };
-      speakHebrew(`הפתעת בועות קסם! ${joke}`);
+      const jIdx = Math.floor(Math.random() * FUN_JOKES.length);
+      chosen = { kind: 'bubbles', joke: FUN_JOKES[jIdx] };
+      playVoice(`joke-${jIdx}`);
     } else {
-      const joke = FUN_JOKES[Math.floor(Math.random() * FUN_JOKES.length)];
-      chosen = { kind: 'rocket', joke };
-      speakHebrew(`שיגור חללית הפתעה! ${joke}`);
+      const jIdx = Math.floor(Math.random() * FUN_JOKES.length);
+      chosen = { kind: 'rocket', joke: FUN_JOKES[jIdx] };
+      playVoice(`joke-${jIdx}`);
     }
     setOutcome(chosen);
     onClaim(chosen);

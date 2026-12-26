@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { playCorrect, playCountPip, playTap, playWrong, speakHebrew } from '../utils/sound';
+import { playCorrect, playCountPip, playTap, playVoice, playWrong } from '../utils/sound';
 
 const ITEM_CHOICES = [
   { emoji: '🍓', label: 'תּוּתִים' },
@@ -60,10 +60,11 @@ export const GroupingLab: React.FC<GroupingLabProps> = ({ onFairShareComplete })
         playCorrect();
         const msg = `כָּל הַכָּבוֹד! ${puzzle.total} חֶלְקֵי ${puzzle.groups} שָׁוֶה ${targetPerBowl}! לְכָל מִפְלֶצֶת יֵשׁ ${targetPerBowl}!`;
         setShareNote(msg);
-        speakHebrew(msg);
+        playVoice(`share-${puzzleIdx % SHARE_PUZZLES.length}`);
         onFairShareComplete(puzzle.total, puzzle.groups);
       } else {
         playWrong();
+        playVoice('share-retry');
         setShareNote('אוּפְּס! לֹא לְכֻלָּן יֵשׁ אוֹתָהּ כַּמּוּת. לַחֲצִי עַל "הַתְחִילִי מֵחָדָשׁ" וְנַסִּי בְּשָׁוֶה!');
       }
     }

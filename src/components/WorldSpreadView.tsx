@@ -3,7 +3,7 @@ import type { FlapRiddle, WorldConfig } from '../data/gameData';
 import type { MonsterAccessory, MonsterPalette } from '../utils/storage';
 import { NineFingerTrick, WorldBackdropDecor } from './StoryArt';
 import { FlapModal } from './FlapModal';
-import { playFlapOpen, playStickerUnlock, playTap, speakHebrew } from '../utils/sound';
+import { playFlapOpen, playStickerUnlock, playTap, playVoice } from '../utils/sound';
 
 const WORLD_EASTER_EGGS: Record<string, { emoji: string; label: string; foundMsg: string }> = {
   'world-intro': { emoji: '🦔', label: 'קִפּוֹד מִסְתַּתֵּר!', foundMsg: 'מָצָאת אֶת הַקִּפּוֹד מֵהַכְּרִיכָה עִם הָעֶפְרוֹנוֹת! +2 כּוֹכָבִים!' },
@@ -84,7 +84,7 @@ export const WorldSpreadView: React.FC<WorldSpreadViewProps> = ({
                 onClick={() => {
                   setEggBurst(true);
                   playStickerUnlock();
-                  speakHebrew(egg.foundMsg);
+                  playVoice(`egg-${world.id}`);
                   onFindEasterEgg(world.id, egg.foundMsg);
                   setTimeout(() => setEggBurst(false), 1200);
                 }}
@@ -244,7 +244,7 @@ export const WorldSpreadView: React.FC<WorldSpreadViewProps> = ({
                 playFlapOpen();
                 const next = !tipOpen;
                 setTipOpen(next);
-                if (next) speakHebrew(world.secretTipBody);
+                if (next) playVoice(`tip-${world.id}`);
               }}
               role="button"
               tabIndex={0}

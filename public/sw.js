@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kefel-magic-v1';
+const CACHE_NAME = 'kefel-magic-v2';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {

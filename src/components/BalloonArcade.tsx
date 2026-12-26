@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { playCorrect, playTap, playWrong } from '../utils/sound';
+import { playCorrect, playTap, playVoice, playWrong } from '../utils/sound';
 
 const BALLOON_COLORS = [
   'linear-gradient(180deg, #FF6E77 0%, #E63946 100%)',
@@ -83,6 +83,9 @@ export const BalloonArcade: React.FC<BalloonArcadeProps> = ({ onPopCorrect }) =>
       setPopped((p) => p + 1);
       setWrongVal(null);
       setShowDots(false);
+      if (nextStreak % 3 === 0) {
+        playVoice(`praise-${Math.floor(Math.random() * 6)}`);
+      }
       setFeedback(nextStreak >= 3 ? `🔥 רֶצֶף שֶׁל ${nextStreak}! אַלּוּפָה!` : 'בּוּל! פּוֹפּ! 🎉');
       onPopCorrect(question);
       setQuestion(makeQuestion(selectedTables, opMode));

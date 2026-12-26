@@ -3,7 +3,7 @@ import { STICKERS, WORLDS } from './data/gameData';
 import type { FlapRiddle, WorldConfig } from './data/gameData';
 import { DEFAULT_PROGRESS, loadProgress, saveProgress } from './utils/storage';
 import type { MonsterAccessory, MonsterPalette, PlayerProgress } from './utils/storage';
-import { playStickerUnlock, playTap, setSoundEnabled, setVoiceEnabled } from './utils/sound';
+import { playStickerUnlock, playTap, playVoice, setSoundEnabled, setVoiceEnabled } from './utils/sound';
 import { ConfettiBurst, LuluMonster } from './components/StoryArt';
 import { WorldSpreadView } from './components/WorldSpreadView';
 import { GroupingLab } from './components/GroupingLab';
@@ -360,7 +360,9 @@ export default function App() {
                     size={152}
                     onClick={() => {
                       playTap();
-                      setGreetingIdx((i) => (i + 1) % LULU_GREETINGS.length);
+                      const next = (greetingIdx + 1) % LULU_GREETINGS.length;
+                      setGreetingIdx(next);
+                      playVoice(`greet-${next}`);
                     }}
                   />
                 </div>
