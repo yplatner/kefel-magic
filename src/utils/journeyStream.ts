@@ -43,21 +43,57 @@ export interface ChapterJump {
   color: string;
 }
 
-function getWorldScene3D(worldId: string, riddleId: string, op: 'mul' | 'div', a: number, b: number): Scene3DKind {
-  if (worldId === 'world-6') {
-    if (riddleId === 'w6-1' || riddleId === 'w6-2') return 'solar-station';
-    return op === 'mul' && a >= 6 ? 'split-blocks' : 'mystery-pods';
-  }
-  if (worldId === 'world-5') {
-    return op === 'mul' && a * b >= 30 ? 'mystery-pods' : 'space-rockets';
-  }
-  if (worldId === 'world-4') {
-    return riddleId === 'w4-2' ? 'mystery-pods' : 'circus-hoops';
-  }
-  if (worldId === 'world-2') return 'sky-clouds';
-  if (worldId === 'world-3') return op === 'mul' && a >= 6 ? 'frog-stones' : 'forest-groups';
-  if (worldId === 'world-78') return op === 'mul' && a >= 7 ? 'split-blocks' : 'ocean-pearls';
-  if (worldId === 'world-910') return 'castle-gems';
+function getWorldScene3D(worldId: string, riddleId: string, op: 'mul' | 'div'): Scene3DKind {
+  // Exact 1-to-1 match between EVERY riddle's story subject and its 3D scene!
+  const EXACT_MAP: Record<string, Scene3DKind> = {
+    'intro-1': 'ops-mul',          // 3 baskets of 3 apples
+    'intro-2': 'soccer-balls',     // 5 rows of 2 soccer balls
+    'intro-3': 'ops-div',          // 12 ÷ 3
+    'intro-4': 'ops-div',          // 8 ÷ 2
+    'w2-1': 'sky-clouds',          // 2 rain clouds × 8 drops
+    'w2-2': 'sky-butterflies',     // 5 butterflies × 2 wings!
+    'w2-3': 'sky-balloons',        // 2 hot air balloons × 7 kids!
+    'w2-4': 'sky-clouds',          // 12 ÷ 2 birds on trees (uses exact div trays on sky bg)
+    'w2-5': 'sky-balloons',        // 18 ÷ 2 kites
+    'w3-1': 'forest-groups',       // 4 kittens × 3 yarn balls
+    'w3-2': 'forest-clovers',      // 6 clovers × 3 leaves!
+    'w3-3': 'forest-nests',        // 7 nests × 3 blue eggs!
+    'w3-4': 'forest-groups',       // 15 ÷ 3 acorns
+    'w3-5': 'forest-groups',       // 24 ÷ 3 mushrooms
+    'w4-1': 'circus-hoops',        // 3 trainers × 4 lions
+    'w4-2': 'circus-hoops',        // 4 fire hoops × 8 tigers!
+    'w4-3': 'circus-weights',      // 5 acrobats × 4 weights!
+    'w4-4': 'circus-hoops',        // 20 ÷ 4 rabbits
+    'w4-5': 'circus-hoops',        // 28 ÷ 4 balls
+    'w5-1': 'space-stars',         // 8 5-pointed stars!
+    'w5-2': 'space-fuel',          // 5 fuel tanks × 6 liters!
+    'w5-3': 'space-rockets',       // 5 rockets × 3 windows!
+    'w5-4': 'space-rockets',       // 25 ÷ 5 moon rocks
+    'w5-5': 'space-rockets',       // 35 ÷ 5 astronauts
+    'w6-1': 'solar-station',       // 6 space stations × 6 solar panels!
+    'w6-2': 'solar-station',       // 9 space stations × 6 solar panels!
+    'w6-3': 'space-ufos',          // 7 UFOs × 6 aliens!
+    'w6-4': 'space-ufos',          // 24 ÷ 6 crystals
+    'w6-5': 'space-stars',         // 48 ÷ 6 stars
+    'w78-1': 'ocean-octopuses',    // 3 octopuses × 8 arms!
+    'w78-2': 'ocean-pearls',       // 7 clams × 8 pearls!
+    'w78-3': 'ocean-fish',         // 7 fish schools × 7 fish!
+    'w78-4': 'ocean-octopuses',    // 32 ÷ 8 coins
+    'w78-5': 'ocean-pearls',       // 28 ÷ 7 starfish
+    'w9-1': 'castle-crowns',       // 4 crowns × 9 diamonds!
+    'w9-2': 'castle-gems',         // 7 unicorns × 9 stars!
+    'w9-3': 'castle-balloons',     // 8 castle towers × 10 balloons!
+    'w9-4': 'castle-crowns',       // 45 ÷ 9 cakes
+    'w9-5': 'castle-balloons',     // 60 ÷ 10 flowers
+  };
+  if (EXACT_MAP[riddleId]) return EXACT_MAP[riddleId];
+  if (worldId === 'world-6') return 'solar-station';
+  if (worldId === 'world-5') return 'space-rockets';
+  if (worldId === 'world-4') return 'circus-hoops';
+  if (worldId === 'world-2') return 'sky-butterflies';
+  if (worldId === 'world-3') return 'forest-clovers';
+  if (worldId === 'world-78') return 'ocean-octopuses';
+  if (worldId === 'world-910') return 'castle-crowns';
   return op === 'div' ? 'ops-div' : 'ops-mul';
 }
 
@@ -247,7 +283,7 @@ for (const w of WORLDS) {
       voiceQuestionKey: `q-${f.id}`,
       voiceHintKey: `h-${f.id}`,
       voiceWinKey: `c-${f.id}`,
-      scene3d: getWorldScene3D(w.id, f.id, f.op, f.a, f.b),
+      scene3d: getWorldScene3D(w.id, f.id, f.op),
       splitAnchorA: 5,
       choices: f.choices,
       ...makeTwin(f.op, f.a, f.b, f.answer),
@@ -276,7 +312,7 @@ for (const w of WORLDS) {
       celebrationText: teach.correctReply,
       voiceQuestionKey: `teach-q-${w.id}`,
       voiceWinKey: `teach-win-${w.id}`,
-      scene3d: getWorldScene3D(w.id, '', 'mul', 3, Math.max(2, w.tableNum || 3)),
+      scene3d: getWorldScene3D(w.id, '', 'mul'),
       choices: [],
       teachOptions: teach.options.map((o) => ({ label: o.text, isCorrect: o.isCorrect })),
       teachGuide: teach.gentleGuide,
